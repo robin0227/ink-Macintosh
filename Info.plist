@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>ink Macintosh</string>
+	<key>CFBundleExecutable</key>
+	<string>inkMacintosh</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.robin.codexboard</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>ink Macintosh</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon.icns</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.1.13</string>
+	<key>CFBundleVersion</key>
+	<string>32</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSRemindersUsageDescription</key>
+	<string>ink Macintosh 需要读取 Apple 提醒事项，以便在 Xteink X3 的待办窗口显示未完成提醒。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ink Macintosh 需要使用摄像头扫描 AirPage 设备配对二维码，以自动读取设备 ID 和型号。</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Local utility for a CrossMux AirPage display.</string>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+.DS_Store
+.tmp/
+modules.timestamp
+
+# Build products are generated locally. Keep only the distributable archive.
+Build/*
+!Build/ink-Macintosh-macOS-arm64.zip
