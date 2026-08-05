@@ -299,21 +299,22 @@ enum RetroDisplayRenderer {
         drawCloseBox(at: NSPoint(x: window.maxX - 31 * titleScale, y: titleBarY + 6 * titleScale), scale: titleScale)
 
         if isLandscape && isSquare {
-            // In a landscape square, keep the city and condition in a light
-            // top row so the icon and live temperature can occupy the main area.
+            // In a landscape square, keep the address close to the title bar;
+            // the condition sits above the temperature so the weather reading
+            // is scanned from top to bottom before the icon/range row.
             drawFittedText(
                 weather.locationName.uppercased(),
-                at: point(18, 144),
-                maxWidth: max(72, 104 * scaleX),
-                size: fontSize(18),
+                at: point(18, 151),
+                maxWidth: max(120, window.width - 36 * scaleX),
+                size: fontSize(24),
                 weight: .bold
             )
             drawFittedText(
                 weather.condition.uppercased(),
-                at: point(132, 148),
-                maxWidth: max(72, 86 * scaleX),
-                size: fontSize(18),
-                weight: .regular
+                at: point(124, 122),
+                maxWidth: max(80, 112 * scaleX),
+                size: fontSize(26),
+                weight: .bold
             )
             let temperatureFontSize = max(34, fontSize(82))
             let temperaturePoint = point(124, 42)
@@ -339,22 +340,21 @@ enum RetroDisplayRenderer {
                 weight: .medium
             )
         } else if isLandscape {
-            // Landscape rectangular cards use four balanced zones: labels on
-            // the left, icon and temperature in the middle, and the range on
-            // the right. This avoids the portrait card's vertical stacking.
+            // Landscape rectangular cards keep the address near the title bar
+            // and place a larger condition label directly above the reading.
             drawFittedText(
                 weather.locationName.uppercased(),
-                at: point(18, 82),
-                maxWidth: max(72, 106 * scaleX),
-                size: fontSize(20),
+                at: point(18, 103),
+                maxWidth: max(120, 160 * scaleX),
+                size: fontSize(24),
                 weight: .bold
             )
             drawFittedText(
                 weather.condition.uppercased(),
-                at: point(18, 54),
-                maxWidth: max(72, 106 * scaleX),
-                size: fontSize(20),
-                weight: .regular
+                at: point(210, 91),
+                maxWidth: max(80, 104 * scaleX),
+                size: fontSize(26),
+                weight: .bold
             )
             let temperatureFontSize = max(30, fontSize(70))
             let temperaturePoint = point(210, 26)
@@ -712,150 +712,175 @@ enum RetroDisplayRenderer {
         )
     }
 
+    // The rounded, bold silhouettes below are original redraws inspired by
+    // the simple weather-warning glyph language at svglogo.top. They stay
+    // monochrome so the same artwork remains legible after palette inversion
+    // and four-level e-ink quantization.
     private static func drawWeatherIcon(weatherCode: Int?, at point: NSPoint, size: CGFloat) {
         switch weatherCode ?? -1 {
         case 0:
-            drawPixelSun(at: point, size: size)
+            drawWeatherSun(at: point, size: size)
         case 1, 2:
-            drawPixelSun(at: NSPoint(x: point.x, y: point.y + size * 0.27), size: size * 0.50)
-            drawPixelCloud(at: NSPoint(x: point.x + size * 0.24, y: point.y), size: size * 0.68)
+            drawWeatherSun(at: NSPoint(x: point.x + size * 0.02, y: point.y + size * 0.24), size: size * 0.53)
+            drawWeatherCloud(at: NSPoint(x: point.x + size * 0.19, y: point.y), size: size * 0.79)
         case 3:
-            drawPixelCloud(at: point, size: size)
+            drawWeatherCloud(at: point, size: size)
         case 45, 48:
-            drawPixelFog(at: point, size: size)
+            drawWeatherFog(at: point, size: size)
         case 51...57, 61...67, 80...82:
-            drawPixelCloud(at: point, size: size)
-            drawPixelRain(at: point, size: size)
+            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherRain(at: point, size: size)
         case 71...77, 85, 86:
-            drawPixelCloud(at: point, size: size)
-            drawPixelSnow(at: point, size: size)
+            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherSnow(at: point, size: size)
         case 95, 96, 99:
-            drawPixelCloud(at: point, size: size)
-            drawPixelLightning(at: point, size: size)
+            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherLightning(at: point, size: size)
         default:
-            drawPixelCloud(at: point, size: size)
+            drawWeatherCloud(at: point, size: size)
         }
     }
 
-    private static func drawPixelSun(at point: NSPoint, size: CGFloat) {
-        drawPixelPattern([
-            "         #         ",
-            "         #         ",
-            "   #     #     #   ",
-            "     #########     ",
-            "    ###########    ",
-            " #  ###########  # ",
-            "    ###########    ",
-            "     #########     ",
-            "   #     #     #   ",
-            "         #         ",
-            "         #         "
-        ], at: point, size: size)
+    private static func drawWeatherSun(at point: NSPoint, size: CGFloat) {
+        guard size > 2 else { return }
+        let center = NSPoint(x: point.x + size * 0.50, y: point.y + size * 0.52)
+        let radius = size * 0.19
+        let disk = NSBezierPath(ovalIn: NSRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
+        NSColor.black.setFill()
+        disk.fill()
+
+        let inner = radius + size * 0.10
+        let outer = inner + size * 0.13
+        for angle in stride(from: CGFloat(0), to: 360, by: 45) {
+            let radians = angle * .pi / 180
+            let path = NSBezierPath()
+            path.move(to: NSPoint(
+                x: center.x + cos(radians) * inner,
+                y: center.y + sin(radians) * inner
+            ))
+            path.line(to: NSPoint(
+                x: center.x + cos(radians) * outer,
+                y: center.y + sin(radians) * outer
+            ))
+            drawWeatherStroke(path, lineWidth: max(2.5, size * 0.045))
+        }
     }
 
-    private static func drawPixelCloud(at point: NSPoint, size: CGFloat) {
+    private static func drawWeatherCloud(at point: NSPoint, size: CGFloat) {
         guard size > 2 else { return }
-        let left = point.x + size * 0.08
-        let right = point.x + size * 0.92
-        let bottom = point.y + size * 0.18
+        let left = point.x + size * 0.10
+        let right = point.x + size * 0.90
+        let bottom = point.y + size * 0.20
         let path = NSBezierPath()
         path.move(to: NSPoint(x: left, y: bottom))
         path.line(to: NSPoint(x: right, y: bottom))
         path.curve(
-            to: NSPoint(x: point.x + size * 0.86, y: point.y + size * 0.43),
-            controlPoint1: NSPoint(x: point.x + size * 0.96, y: point.y + size * 0.25),
-            controlPoint2: NSPoint(x: point.x + size * 0.94, y: point.y + size * 0.40)
+            to: NSPoint(x: point.x + size * 0.84, y: point.y + size * 0.42),
+            controlPoint1: NSPoint(x: point.x + size * 0.94, y: point.y + size * 0.24),
+            controlPoint2: NSPoint(x: point.x + size * 0.94, y: point.y + size * 0.38)
         )
         path.curve(
-            to: NSPoint(x: point.x + size * 0.67, y: point.y + size * 0.55),
-            controlPoint1: NSPoint(x: point.x + size * 0.82, y: point.y + size * 0.64),
-            controlPoint2: NSPoint(x: point.x + size * 0.72, y: point.y + size * 0.62)
+            to: NSPoint(x: point.x + size * 0.66, y: point.y + size * 0.53),
+            controlPoint1: NSPoint(x: point.x + size * 0.79, y: point.y + size * 0.63),
+            controlPoint2: NSPoint(x: point.x + size * 0.72, y: point.y + size * 0.61)
         )
         path.curve(
-            to: NSPoint(x: point.x + size * 0.47, y: point.y + size * 0.72),
-            controlPoint1: NSPoint(x: point.x + size * 0.62, y: point.y + size * 0.79),
-            controlPoint2: NSPoint(x: point.x + size * 0.54, y: point.y + size * 0.76)
+            to: NSPoint(x: point.x + size * 0.48, y: point.y + size * 0.70),
+            controlPoint1: NSPoint(x: point.x + size * 0.60, y: point.y + size * 0.77),
+            controlPoint2: NSPoint(x: point.x + size * 0.54, y: point.y + size * 0.74)
         )
         path.curve(
-            to: NSPoint(x: point.x + size * 0.27, y: point.y + size * 0.56),
-            controlPoint1: NSPoint(x: point.x + size * 0.39, y: point.y + size * 0.73),
-            controlPoint2: NSPoint(x: point.x + size * 0.25, y: point.y + size * 0.70)
+            to: NSPoint(x: point.x + size * 0.29, y: point.y + size * 0.55),
+            controlPoint1: NSPoint(x: point.x + size * 0.40, y: point.y + size * 0.70),
+            controlPoint2: NSPoint(x: point.x + size * 0.28, y: point.y + size * 0.69)
         )
         path.curve(
-            to: NSPoint(x: point.x + size * 0.13, y: point.y + size * 0.36),
-            controlPoint1: NSPoint(x: point.x + size * 0.06, y: point.y + size * 0.55),
-            controlPoint2: NSPoint(x: point.x + size * 0.05, y: point.y + size * 0.42)
+            to: NSPoint(x: point.x + size * 0.14, y: point.y + size * 0.39),
+            controlPoint1: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.53),
+            controlPoint2: NSPoint(x: point.x + size * 0.07, y: point.y + size * 0.45)
         )
         path.curve(
             to: NSPoint(x: left, y: bottom),
-            controlPoint1: NSPoint(x: point.x + size * 0.04, y: point.y + size * 0.26),
-            controlPoint2: NSPoint(x: point.x + size * 0.04, y: point.y + size * 0.20)
+            controlPoint1: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.28),
+            controlPoint2: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.23)
         )
         path.close()
 
         NSColor.white.setFill()
         path.fill()
+        drawWeatherStroke(path, lineWidth: max(2.5, size * 0.055))
+    }
+
+    private static func drawWeatherRain(at point: NSPoint, size: CGFloat) {
+        for (fraction, length) in [(CGFloat(0.27), 0.18), (CGFloat(0.50), 0.23), (CGFloat(0.73), 0.18)] {
+            let path = NSBezierPath()
+            let x = point.x + size * fraction
+            let bottom = point.y + size * 0.03
+            let top = bottom + size * length
+            path.move(to: NSPoint(x: x - size * 0.035, y: bottom))
+            path.line(to: NSPoint(x: x + size * 0.035, y: top))
+            drawWeatherStroke(path, lineWidth: max(2.5, size * 0.05))
+        }
+    }
+
+    private static func drawWeatherSnow(at point: NSPoint, size: CGFloat) {
+        for fraction in [CGFloat(0.28), CGFloat(0.50), CGFloat(0.72)] {
+            drawWeatherSnowflake(
+                center: NSPoint(x: point.x + size * fraction, y: point.y + size * 0.12),
+                size: size * 0.13
+            )
+        }
+    }
+
+    private static func drawWeatherSnowflake(center: NSPoint, size: CGFloat) {
+        let path = NSBezierPath()
+        for angle in stride(from: CGFloat(0), to: 180, by: 60) {
+            let radians = angle * .pi / 180
+            let dx = cos(radians) * size
+            let dy = sin(radians) * size
+            path.move(to: NSPoint(x: center.x - dx, y: center.y - dy))
+            path.line(to: NSPoint(x: center.x + dx, y: center.y + dy))
+        }
+        drawWeatherStroke(path, lineWidth: max(2, size * 0.26))
+    }
+
+    private static func drawWeatherLightning(at point: NSPoint, size: CGFloat) {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: point.x + size * 0.54, y: point.y + size * 0.29))
+        path.line(to: NSPoint(x: point.x + size * 0.39, y: point.y + size * 0.29))
+        path.line(to: NSPoint(x: point.x + size * 0.57, y: point.y + size * 0.02))
+        path.line(to: NSPoint(x: point.x + size * 0.48, y: point.y + size * 0.36))
+        path.line(to: NSPoint(x: point.x + size * 0.65, y: point.y + size * 0.36))
+        path.close()
+        NSColor.black.setFill()
+        path.fill()
+    }
+
+    private static func drawWeatherFog(at point: NSPoint, size: CGFloat) {
+        let lines: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.15, 0.86, 0.72),
+            (0.25, 0.68, 0.50),
+            (0.35, 0.82, 0.28)
+        ]
+        for (start, end, height) in lines {
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: point.x + size * start, y: point.y + size * height))
+            path.line(to: NSPoint(x: point.x + size * end, y: point.y + size * height))
+            drawWeatherStroke(path, lineWidth: max(3, size * 0.07))
+        }
+    }
+
+    private static func drawWeatherStroke(_ path: NSBezierPath, lineWidth: CGFloat) {
+        path.lineWidth = lineWidth
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
         NSColor.black.setStroke()
-        path.lineWidth = max(2, size / 13)
         path.stroke()
-    }
-
-    private static func drawPixelRain(at point: NSPoint, size: CGFloat) {
-        let dropPattern = [
-            " # ",
-            "###",
-            "###",
-            " # ",
-            " # "
-        ]
-        for fraction in [CGFloat(0.27), CGFloat(0.50), CGFloat(0.73)] {
-            drawPixelPattern(
-                dropPattern,
-                at: NSPoint(x: point.x + size * fraction - size * 0.10, y: point.y),
-                size: size * 0.22
-            )
-        }
-    }
-
-    private static func drawPixelSnow(at point: NSPoint, size: CGFloat) {
-        let snowflakePattern = [
-            "  #  ",
-            " ### ",
-            "#####",
-            " ### ",
-            "  #  "
-        ]
-        for fraction in [CGFloat(0.27), CGFloat(0.50), CGFloat(0.73)] {
-            drawPixelPattern(
-                snowflakePattern,
-                at: NSPoint(x: point.x + size * fraction - size * 0.11, y: point.y),
-                size: size * 0.24
-            )
-        }
-    }
-
-    private static func drawPixelLightning(at point: NSPoint, size: CGFloat) {
-        drawPixelPattern([
-            "     ##     ",
-            "    ####    ",
-            "   ######   ",
-            "      ##    ",
-            "     ##     ",
-            "    ####    ",
-            "   ######   "
-        ], at: NSPoint(x: point.x + size * 0.24, y: point.y - size * 0.02), size: size * 0.48)
-    }
-
-    private static func drawPixelFog(at point: NSPoint, size: CGFloat) {
-        drawPixelPattern([
-            "   ######     ######   ",
-            "  ########   ########  ",
-            "   ######     ######   ",
-            "                        ",
-            " #######   #######      ",
-            "######### #########     ",
-            " #######   #######      "
-        ], at: point, size: size)
     }
 
     private static func drawPixelPattern(_ pattern: [String], at point: NSPoint, size: CGFloat, color: NSColor = .black) {
