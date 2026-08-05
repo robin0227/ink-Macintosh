@@ -6,13 +6,14 @@ English | [简体中文](README.zh-CN.md)
 
 The project is designed around the AirPage workflow provided by [0x1abin/crossmux](https://github.com/0x1abin/crossmux): the firmware displays a pairing QR code, receives a four-level grayscale image, and can be refreshed through AirPage/MQTT. This macOS app generates the image and sends it to the paired device. It does not replace or modify the CrossMux firmware.
 
-Current app version: `1.1.13` (Build `32`).
+Current app version: `1.1.15` (Build `34`).
 
 ## Features
 
 - Codex quota board: reads the official Codex `rateLimits` data through the local official Codex app-server and shows remaining, used, and reset information.
 - Official browser authorization flow: hands ChatGPT OAuth/Passkey login to Safari or Chrome and does not read browser cookies, passwords, or `~/.codex/auth.json`.
 - Weather board: configurable city or address, with Beijing as the default; uses Open-Meteo without an API key.
+- Weather icons: original rounded monochrome redraws for clear, partly cloudy, cloudy, fog, rain, snow, and thunderstorms, informed by the visual language of the [SVGLOGO weather-warning collection](https://svglogo.top/directory/%E6%B0%94%E8%B1%A1%E9%A2%84%E8%AD%A6).
 - To-do board: manual tasks or unfinished Apple Reminders, with list selection and refresh.
 - Weekly calendar: Monday-first layout with the current date highlighted.
 - Flexible display layout: portrait `528×792` or landscape `792×528`, rectangular/square windows, drag and resize in Live Preview, overlap, z-order, named layout presets, and custom menu text/icon.
