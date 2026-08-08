@@ -1,7 +1,12 @@
 # Weather icon reference
 
-The weather icon refresh was informed by the visual language of the weather-warning SVG collection at [svglogo.top](https://svglogo.top/directory/%E6%B0%94%E8%B1%A1%E9%A2%84%E8%AD%A6).
+The runtime weather paths are monochrome redraws based on the 24×24 geometry of the following [Tabler Icons](https://github.com/tabler/tabler-icons) weather SVGs:
 
-The app does not bundle or redistribute the site's original SVG files. The runtime icons are original, monochrome paths drawn for the Xteink four-level grayscale display.
+- [`sun.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/sun.svg)
+- [`cloud.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/cloud.svg)
+- [`cloud-rain.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/cloud-rain.svg)
+- [`cloud-snow.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/cloud-snow.svg)
+- [`cloud-storm.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/cloud-storm.svg)
+- [`cloud-fog.svg`](https://github.com/tabler/tabler-icons/blob/master/icons/outline/cloud-fog.svg)
 
-The source site notes that the displayed marks may belong to their respective organizations. Please review the source site's terms before reusing any original SVG asset outside this project.
+Tabler Icons are released under the MIT License. The app does not bundle or redistribute the original SVG files; it redraws the paths with AppKit so they remain legible on the Xteink four-level grayscale display, in both palette directions.
