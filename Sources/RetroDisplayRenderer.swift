@@ -64,8 +64,15 @@ enum RetroDisplayRenderer {
         NSColor.white.setFill()
         NSRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight).fill()
 
-        drawOuterFrame(canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+        // The System 7 desktop lives on the rendered X3 canvas, not inside
+        // the macOS configuration UI. Window renderers fill their own cards
+        // with white, so the dots remain visible only on the desktop area.
+        drawSystem7DesktopPattern(canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+        // The menu bar paints a white strip across the top. Draw the outer
+        // frame after it so the top edge remains visible and fully encloses
+        // the menu bar, just like the physical display bezel.
         drawMenuBar(logo: menuLogo, text: menuText, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+        drawOuterFrame(canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         if showPet {
             drawPet(frame: petFrame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
@@ -131,6 +138,9 @@ enum RetroDisplayRenderer {
 
     private static func drawMenuBar(logo: String, text: String, canvasWidth: Int, canvasHeight: Int) {
         let y = CGFloat(canvasHeight - 42)
+        NSColor.white.setFill()
+        NSRect(x: 0, y: y, width: CGFloat(canvasWidth), height: 42).fill()
+
         let line = NSBezierPath()
         line.move(to: NSPoint(x: 0, y: y))
         line.line(to: NSPoint(x: CGFloat(canvasWidth), y: y))
@@ -146,6 +156,24 @@ enum RetroDisplayRenderer {
             size: 24,
             weight: .bold
         )
+    }
+
+    private static func drawSystem7DesktopPattern(canvasWidth: Int, canvasHeight: Int) {
+        // One-pixel black dots on a four-pixel grid produce a restrained
+        // classic Macintosh dither after the renderer quantizes to 2 bpp.
+        NSColor.black.setFill()
+        let spacing: CGFloat = 4
+        let dotSize: CGFloat = 1
+        var y: CGFloat = 0
+
+        while y < CGFloat(canvasHeight) {
+            var x: CGFloat = 0
+            while x < CGFloat(canvasWidth) {
+                NSRect(x: x, y: y, width: dotSize, height: dotSize).fill()
+                x += spacing
+            }
+            y += spacing
+        }
     }
 
     private static func drawCodexWindow(usage: UsageSnapshot, window: NSRect) {
@@ -473,7 +501,11 @@ enum RetroDisplayRenderer {
         // A two-column card needs enough room for a checkbox, a readable task
         // label, and a gap between columns. The decision is based on the
         // actual scaled column width, so custom window sizes adapt naturally.
-        let twoColumnBaseTextWidth: CGFloat = ((404 - 36 - 18) / 2) - 22
+        let todoContentInset: CGFloat = 12
+        let todoTextOffset: CGFloat = 19
+        let todoColumnGap: CGFloat = 11
+        let twoColumnColumnWidth = (404 - todoContentInset * 2 - todoColumnGap) / 2
+        let twoColumnBaseTextWidth = twoColumnColumnWidth - todoTextOffset
         let twoColumnTextWidth = twoColumnBaseTextWidth * (window.width / 404)
         let usesTwoColumnLayout = isLandscapeRectangle && twoColumnTextWidth >= 132
         let isNarrowLandscapeRectangle = isLandscapeRectangle && !usesTwoColumnLayout
@@ -518,11 +550,11 @@ enum RetroDisplayRenderer {
         let lineMaxWidth: CGFloat
         let maximumLines: Int
         if usesTwoColumnLayout {
-            let columnWidth = (baseWidth - 36 - 18) / 2
-            lineMaxWidth = columnWidth - 22
+            let columnWidth = (baseWidth - todoContentInset * 2 - todoColumnGap) / 2
+            lineMaxWidth = columnWidth - todoTextOffset
             maximumLines = 8
         } else {
-            lineMaxWidth = baseWidth - 62
+            lineMaxWidth = baseWidth - todoContentInset * 2 - todoTextOffset
             maximumLines = usesNarrowLayout ? 8 : 5
         }
         let taskLines: [TodoRenderLine]
@@ -548,7 +580,7 @@ enum RetroDisplayRenderer {
                 taskLines[..<splitIndex],
                 taskLines[splitIndex...]
             ]
-            let columnStarts: [CGFloat] = [18, 211]
+            let columnStarts: [CGFloat] = [todoContentInset, todoContentInset + twoColumnColumnWidth + todoColumnGap]
             for (columnIndex, columnLines) in columns.enumerated() {
                 for (rowIndex, line) in columnLines.enumerated() {
                     let y = firstLineY - CGFloat(rowIndex) * lineSpacing
@@ -558,7 +590,7 @@ enum RetroDisplayRenderer {
                     }
                     drawFixedSizeText(
                         line.text,
-                        at: point(columnX + 22, y),
+                        at: point(columnX + todoTextOffset, y),
                         maxWidth: max(1, lineMaxWidth * scaleX),
                         size: todoFontSize,
                         weight: .semibold
@@ -570,11 +602,11 @@ enum RetroDisplayRenderer {
             var y = firstLineY
             for (index, line) in taskLines.enumerated() {
                 if line.startsTask {
-                    drawCheckbox(at: point(18, y + 1), size: 13 * contentScale)
+                    drawCheckbox(at: point(todoContentInset, y + 1), size: 13 * contentScale)
                 }
                 drawFixedSizeText(
                     line.text,
-                    at: point(40, y),
+                    at: point(todoContentInset + todoTextOffset, y),
                     maxWidth: max(1, lineMaxWidth * scaleX),
                     size: todoFontSize,
                     weight: .semibold
@@ -712,29 +744,35 @@ enum RetroDisplayRenderer {
         )
     }
 
-    // The rounded, bold silhouettes below are original redraws inspired by
-    // the simple weather-warning glyph language at svglogo.top. They stay
-    // monochrome so the same artwork remains legible after palette inversion
-    // and four-level e-ink quantization.
+    // These paths follow the 24x24 geometry of Tabler's open-source weather
+    // SVGs, then get redrawn as monochrome AppKit paths. Keeping the source
+    // geometry but using rounded strokes makes the icons survive 2-bit
+    // quantization without looking like a scaled web icon.
     private static func drawWeatherIcon(weatherCode: Int?, at point: NSPoint, size: CGFloat) {
         switch weatherCode ?? -1 {
         case 0:
             drawWeatherSun(at: point, size: size)
         case 1, 2:
-            drawWeatherSun(at: NSPoint(x: point.x + size * 0.02, y: point.y + size * 0.24), size: size * 0.53)
-            drawWeatherCloud(at: NSPoint(x: point.x + size * 0.19, y: point.y), size: size * 0.79)
+            drawWeatherSun(
+                at: NSPoint(x: point.x + size * 0.01, y: point.y + size * 0.31),
+                size: size * 0.56
+            )
+            drawWeatherCloud(
+                at: NSPoint(x: point.x + size * 0.13, y: point.y + size * 0.01),
+                size: size * 0.84
+            )
         case 3:
             drawWeatherCloud(at: point, size: size)
         case 45, 48:
             drawWeatherFog(at: point, size: size)
         case 51...57, 61...67, 80...82:
-            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherCloud(at: point, size: size)
             drawWeatherRain(at: point, size: size)
         case 71...77, 85, 86:
-            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherCloud(at: point, size: size)
             drawWeatherSnow(at: point, size: size)
         case 95, 96, 99:
-            drawWeatherCloud(at: point, size: size * 0.94)
+            drawWeatherCloud(at: point, size: size)
             drawWeatherLightning(at: point, size: size)
         default:
             drawWeatherCloud(at: point, size: size)
@@ -743,136 +781,115 @@ enum RetroDisplayRenderer {
 
     private static func drawWeatherSun(at point: NSPoint, size: CGFloat) {
         guard size > 2 else { return }
-        let center = NSPoint(x: point.x + size * 0.50, y: point.y + size * 0.52)
-        let radius = size * 0.19
+        let center = weatherPoint(point, size: size, x: 12, y: 12)
+        let radius = size * 4 / 24
         let disk = NSBezierPath(ovalIn: NSRect(
             x: center.x - radius,
             y: center.y - radius,
             width: radius * 2,
             height: radius * 2
         ))
-        NSColor.black.setFill()
-        disk.fill()
+        drawWeatherStroke(disk, lineWidth: max(2, size * 2 / 24))
 
-        let inner = radius + size * 0.10
-        let outer = inner + size * 0.13
-        for angle in stride(from: CGFloat(0), to: 360, by: 45) {
-            let radians = angle * .pi / 180
+        let rays: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (3, 12, 4, 12), (12, 3, 12, 4), (20, 12, 21, 12), (12, 20, 12, 21),
+            (5.6, 5.6, 6.3, 6.3), (18.4, 5.6, 17.7, 6.3),
+            (18.4, 18.4, 19.1, 19.1), (5.6, 18.4, 4.9, 19.1)
+        ]
+        for (x1, y1, x2, y2) in rays {
             let path = NSBezierPath()
-            path.move(to: NSPoint(
-                x: center.x + cos(radians) * inner,
-                y: center.y + sin(radians) * inner
-            ))
-            path.line(to: NSPoint(
-                x: center.x + cos(radians) * outer,
-                y: center.y + sin(radians) * outer
-            ))
-            drawWeatherStroke(path, lineWidth: max(2.5, size * 0.045))
+            path.move(to: weatherPoint(point, size: size, x: x1, y: y1))
+            path.line(to: weatherPoint(point, size: size, x: x2, y: y2))
+            drawWeatherStroke(path, lineWidth: max(2, size * 2 / 24))
         }
     }
 
     private static func drawWeatherCloud(at point: NSPoint, size: CGFloat) {
         guard size > 2 else { return }
-        let left = point.x + size * 0.10
-        let right = point.x + size * 0.90
-        let bottom = point.y + size * 0.20
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: left, y: bottom))
-        path.line(to: NSPoint(x: right, y: bottom))
-        path.curve(
-            to: NSPoint(x: point.x + size * 0.84, y: point.y + size * 0.42),
-            controlPoint1: NSPoint(x: point.x + size * 0.94, y: point.y + size * 0.24),
-            controlPoint2: NSPoint(x: point.x + size * 0.94, y: point.y + size * 0.38)
-        )
-        path.curve(
-            to: NSPoint(x: point.x + size * 0.66, y: point.y + size * 0.53),
-            controlPoint1: NSPoint(x: point.x + size * 0.79, y: point.y + size * 0.63),
-            controlPoint2: NSPoint(x: point.x + size * 0.72, y: point.y + size * 0.61)
-        )
-        path.curve(
-            to: NSPoint(x: point.x + size * 0.48, y: point.y + size * 0.70),
-            controlPoint1: NSPoint(x: point.x + size * 0.60, y: point.y + size * 0.77),
-            controlPoint2: NSPoint(x: point.x + size * 0.54, y: point.y + size * 0.74)
-        )
-        path.curve(
-            to: NSPoint(x: point.x + size * 0.29, y: point.y + size * 0.55),
-            controlPoint1: NSPoint(x: point.x + size * 0.40, y: point.y + size * 0.70),
-            controlPoint2: NSPoint(x: point.x + size * 0.28, y: point.y + size * 0.69)
-        )
-        path.curve(
-            to: NSPoint(x: point.x + size * 0.14, y: point.y + size * 0.39),
-            controlPoint1: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.53),
-            controlPoint2: NSPoint(x: point.x + size * 0.07, y: point.y + size * 0.45)
-        )
-        path.curve(
-            to: NSPoint(x: left, y: bottom),
-            controlPoint1: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.28),
-            controlPoint2: NSPoint(x: point.x + size * 0.08, y: point.y + size * 0.23)
-        )
-        path.close()
+        let path = tablerCloudPath(at: point, size: size)
 
         NSColor.white.setFill()
         path.fill()
-        drawWeatherStroke(path, lineWidth: max(2.5, size * 0.055))
+        drawWeatherStroke(path, lineWidth: max(2, size * 2 / 24))
     }
 
     private static func drawWeatherRain(at point: NSPoint, size: CGFloat) {
-        for (fraction, length) in [(CGFloat(0.27), 0.18), (CGFloat(0.50), 0.23), (CGFloat(0.73), 0.18)] {
+        let drops: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (11, 13, 11, 15), (11, 17, 11, 19),
+            (15, 13, 15, 15), (15, 17, 15, 19)
+        ]
+        for (x1, y1, x2, y2) in drops {
             let path = NSBezierPath()
-            let x = point.x + size * fraction
-            let bottom = point.y + size * 0.03
-            let top = bottom + size * length
-            path.move(to: NSPoint(x: x - size * 0.035, y: bottom))
-            path.line(to: NSPoint(x: x + size * 0.035, y: top))
-            drawWeatherStroke(path, lineWidth: max(2.5, size * 0.05))
+            path.move(to: weatherPoint(point, size: size, x: x1, y: y1))
+            path.line(to: weatherPoint(point, size: size, x: x2, y: y2))
+            drawWeatherStroke(path, lineWidth: max(2, size * 2 / 24))
         }
     }
 
     private static func drawWeatherSnow(at point: NSPoint, size: CGFloat) {
-        for fraction in [CGFloat(0.28), CGFloat(0.50), CGFloat(0.72)] {
-            drawWeatherSnowflake(
-                center: NSPoint(x: point.x + size * fraction, y: point.y + size * 0.12),
-                size: size * 0.13
-            )
+        // Tabler's cloud-snow SVG uses small round marks. They retain their
+        // shape better than thin six-point snowflakes at X3's resolution.
+        NSColor.black.setFill()
+        for (x, y) in [(11 as CGFloat, 15 as CGFloat), (11, 18), (11, 21), (15, 16), (15, 19)] {
+            let center = weatherPoint(point, size: size, x: x, y: y)
+            let radius = max(1.5, size * 0.045)
+            NSBezierPath(ovalIn: NSRect(
+                x: center.x - radius,
+                y: center.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            )).fill()
         }
-    }
-
-    private static func drawWeatherSnowflake(center: NSPoint, size: CGFloat) {
-        let path = NSBezierPath()
-        for angle in stride(from: CGFloat(0), to: 180, by: 60) {
-            let radians = angle * .pi / 180
-            let dx = cos(radians) * size
-            let dy = sin(radians) * size
-            path.move(to: NSPoint(x: center.x - dx, y: center.y - dy))
-            path.line(to: NSPoint(x: center.x + dx, y: center.y + dy))
-        }
-        drawWeatherStroke(path, lineWidth: max(2, size * 0.26))
     }
 
     private static func drawWeatherLightning(at point: NSPoint, size: CGFloat) {
         let path = NSBezierPath()
-        path.move(to: NSPoint(x: point.x + size * 0.54, y: point.y + size * 0.29))
-        path.line(to: NSPoint(x: point.x + size * 0.39, y: point.y + size * 0.29))
-        path.line(to: NSPoint(x: point.x + size * 0.57, y: point.y + size * 0.02))
-        path.line(to: NSPoint(x: point.x + size * 0.48, y: point.y + size * 0.36))
-        path.line(to: NSPoint(x: point.x + size * 0.65, y: point.y + size * 0.36))
-        path.close()
-        NSColor.black.setFill()
-        path.fill()
+        path.move(to: weatherPoint(point, size: size, x: 13, y: 14))
+        path.line(to: weatherPoint(point, size: size, x: 11, y: 18))
+        path.line(to: weatherPoint(point, size: size, x: 14, y: 18))
+        path.line(to: weatherPoint(point, size: size, x: 12, y: 22))
+        drawWeatherStroke(path, lineWidth: max(2.5, size * 2 / 24))
     }
 
     private static func drawWeatherFog(at point: NSPoint, size: CGFloat) {
-        let lines: [(CGFloat, CGFloat, CGFloat)] = [
-            (0.15, 0.86, 0.72),
-            (0.25, 0.68, 0.50),
-            (0.35, 0.82, 0.28)
+        drawWeatherCloud(at: point, size: size)
+        let lines: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (5, 20, 19, 20), (7, 22, 17, 22)
         ]
-        for (start, end, height) in lines {
+        for (x1, y1, x2, y2) in lines {
             let path = NSBezierPath()
-            path.move(to: NSPoint(x: point.x + size * start, y: point.y + size * height))
-            path.line(to: NSPoint(x: point.x + size * end, y: point.y + size * height))
-            drawWeatherStroke(path, lineWidth: max(3, size * 0.07))
+            path.move(to: weatherPoint(point, size: size, x: x1, y: y1))
+            path.line(to: weatherPoint(point, size: size, x: x2, y: y2))
+            drawWeatherStroke(path, lineWidth: max(2, size * 2 / 24))
         }
+    }
+
+    private static func tablerCloudPath(at point: NSPoint, size: CGFloat) -> NSBezierPath {
+        let path = NSBezierPath()
+        func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            weatherPoint(point, size: size, x: x, y: y)
+        }
+
+        // Tabler outline cloud path, normalized from its 24x24 SVG viewBox.
+        path.move(to: p(6.657, 18))
+        path.curve(to: p(2, 13.517), controlPoint1: p(4.085, 18), controlPoint2: p(2, 15.993))
+        path.curve(to: p(6.657, 9.035), controlPoint1: p(2, 11.042), controlPoint2: p(4.085, 9.035))
+        path.curve(to: p(10.332, 5.262), controlPoint1: p(7.05, 7.273), controlPoint2: p(8.451, 5.835))
+        path.curve(to: p(15.776, 6.262), controlPoint1: p(12.212, 4.690), controlPoint2: p(14.288, 5.069))
+        path.curve(to: p(17.546, 11.031), controlPoint1: p(17.264, 7.452), controlPoint2: p(17.938, 9.269))
+        path.line(to: p(18.536, 11.031))
+        path.curve(to: p(22, 14.517), controlPoint1: p(20.449, 11.031), controlPoint2: p(22, 12.591))
+        path.curve(to: p(18.535, 18.004), controlPoint1: p(22, 16.444), controlPoint2: p(20.449, 18.004))
+        path.line(to: p(6.657, 18.004))
+        path.close()
+        return path
+    }
+
+    private static func weatherPoint(_ origin: NSPoint, size: CGFloat, x: CGFloat, y: CGFloat) -> NSPoint {
+        NSPoint(
+            x: origin.x + size * x / 24,
+            y: origin.y + size * (1 - y / 24)
+        )
     }
 
     private static func drawWeatherStroke(_ path: NSBezierPath, lineWidth: CGFloat) {
