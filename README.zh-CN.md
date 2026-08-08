@@ -6,14 +6,14 @@
 
 本项目围绕 [0x1abin/crossmux](https://github.com/0x1abin/crossmux) 提供的 AirPage 工作流设计：固件显示配对二维码，接收四级灰度图片，并通过 AirPage/MQTT 触发刷新。本应用负责生成图片并推送到已配对设备，不会替换或修改 CrossMux 固件。
 
-当前应用版本：`1.1.15`（Build `34`）。
+当前应用版本：`1.1.19`（Build `38`）。
 
 ## 功能
 
 - Codex 额度板：通过本机官方 Codex app-server 读取官方 `rateLimits` 数据，显示剩余、已用和重置时间。
 - 官方浏览器授权：将 ChatGPT OAuth/Passkey 登录交给 Safari 或 Chrome，不读取浏览器 Cookie、密码或 `~/.codex/auth.json`。
 - 天气板：可选择城市或地址，默认北京；使用 Open-Meteo，不需要 API Key。
-- 天气图标：重新绘制了晴天、少云、多云、雾、雨、雪和雷雨的圆润单色图标，视觉参考了 [SVGLOGO 气象预警图标集合](https://svglogo.top/directory/%E6%B0%94%E8%B1%A1%E9%A2%84%E8%AD%A6)，但应用不直接打包站点原始 SVG。
+- 天气图标：基于开源 [Tabler Icons](https://github.com/tabler/tabler-icons) 的天气 SVG 几何结构重新绘制，并针对四级灰度电子墨水屏做了圆润单色优化。
 - 待办事项板：支持手动待办事项，也支持读取 Apple「提醒事项」中的未完成提醒，可选择列表并刷新。
 - 周历：默认从周一开始，并突出显示当前日期。
 - 灵活排版：支持竖屏 `528×792` 和横屏 `792×528`，窗口支持矩形/方形、Live Preview 拖动和缩放、重叠、层级调整、命名布局保存，以及顶部菜单文字和图标自定义。
