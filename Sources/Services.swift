@@ -11,6 +11,7 @@ enum ServiceError: LocalizedError {
     case codexUnavailable
     case codex(String)
     case reminders(String)
+    case homeAssistant(String)
     case http(status: Int, message: String)
 
     var errorDescription: String? {
@@ -23,6 +24,7 @@ enum ServiceError: LocalizedError {
         case .codexUnavailable: return "找不到官方 Codex 可执行文件，请先安装 ChatGPT 桌面版或 Codex CLI"
         case .codex(let message): return "Codex：\(message)"
         case .reminders(let message): return "提醒事项：\(message)"
+        case .homeAssistant(let message): return "Home Assistant：\(message)"
         case .http(let status, let message): return "AirPage HTTP \(status)：\(message)"
         }
     }
@@ -857,5 +859,302 @@ private extension DateFormatter {
 private extension Data {
     mutating func appendUTF8(_ string: String) {
         append(contentsOf: string.utf8)
+    }
+}
+
+struct HAEntityState: Decodable {
+    let entity_id: String
+    let state: String
+    let attributes: [String: AnyDecodable]?
+    let last_changed: String?
+    let last_updated: String?
+}
+
+struct AnyDecodable: Decodable {
+    let value: Any
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) {
+            value = string
+        } else if let int = try? container.decode(Int.self) {
+            value = int
+        } else if let double = try? container.decode(Double.self) {
+            value = double
+        } else if let bool = try? container.decode(Bool.self) {
+            value = bool
+        } else if let dict = try? container.decode([String: AnyDecodable].self) {
+            value = dict
+        } else if let array = try? container.decode([AnyDecodable].self) {
+            value = array
+        } else {
+            value = ""
+        }
+    }
+}
+
+final class HomeAssistantService {
+    static let shared = HomeAssistantService()
+
+    func testConnection(url: String, token: String) async throws -> String {
+        let cleanURL = sanitizeURL(url)
+        let data = try await httpGet(url: "\(cleanURL)/api/", token: token, timeout: 8)
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let message = json["message"] as? String {
+            return message
+        }
+        return "API 运行正常"
+    }
+
+    func fetchEntities(url: String, token: String) async throws -> [HAEntityItem] {
+        let cleanURL = sanitizeURL(url)
+        let data = try await httpGet(url: "\(cleanURL)/api/states", token: token, timeout: 10)
+        let rawEntities = try JSONDecoder().decode([HAEntityState].self, from: data)
+        return rawEntities.map { entity in
+            let friendlyName = (entity.attributes?["friendly_name"]?.value as? String) ?? entity.entity_id
+            let unit = entity.attributes?["unit_of_measurement"]?.value as? String
+            let devClass = entity.attributes?["device_class"]?.value as? String
+            return HAEntityItem(
+                id: entity.entity_id,
+                name: friendlyName,
+                state: entity.state,
+                unit: unit,
+                deviceClass: devClass
+            )
+        }
+    }
+
+    private func httpGet(url: String, token: String, timeout: Int = 10) async throws -> Data {
+        guard let requestURL = URL(string: url) else {
+            throw ServiceError.invalidURL
+        }
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "GET"
+        request.timeoutInterval = TimeInterval(timeout)
+        if !token.isEmpty {
+            request.setValue("Bearer \(token.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+        }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw ServiceError.invalidResponse
+            }
+            guard httpResponse.statusCode == 200 else {
+                if httpResponse.statusCode == 401 {
+                    throw ServiceError.homeAssistant("401 未授权，请检查 Long-Lived Access Token")
+                }
+                throw ServiceError.homeAssistant("HTTP 状态码 \(httpResponse.statusCode)")
+            }
+            return data
+        } catch let err as ServiceError {
+            throw err
+        } catch {
+            return try await executeCurl(url: url, token: token, timeout: timeout)
+        }
+    }
+
+    private func executeCurl(url: String, token: String, timeout: Int) async throws -> Data {
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+                var args = [
+                    "-s",
+                    "-m", "\(timeout)",
+                    "-w", "\n%{http_code}",
+                    url
+                ]
+                if !token.isEmpty {
+                    args.append(contentsOf: ["-H", "Authorization: Bearer \(token.trimmingCharacters(in: .whitespacesAndNewlines))"])
+                }
+                args.append(contentsOf: ["-H", "Content-Type: application/json"])
+                process.arguments = args
+
+                let stdoutPipe = Pipe()
+                let stderrPipe = Pipe()
+                process.standardOutput = stdoutPipe
+                process.standardError = stderrPipe
+
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+
+                    let outputData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                    guard let outputStr = String(data: outputData, encoding: .utf8) else {
+                        continuation.resume(throwing: ServiceError.invalidResponse)
+                        return
+                    }
+
+                    let components = outputStr.components(separatedBy: "\n")
+                    guard let statusCodeStr = components.last?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          let statusCode = Int(statusCodeStr) else {
+                        continuation.resume(throwing: ServiceError.homeAssistant("无法连接到 \(url)，请检查 IP/端口是否开放"))
+                        return
+                    }
+
+                    if statusCode == 200 {
+                        let jsonText = components.dropLast().joined(separator: "\n")
+                        continuation.resume(returning: Data(jsonText.utf8))
+                    } else if statusCode == 401 {
+                        continuation.resume(throwing: ServiceError.homeAssistant("401 未授权，请检查 Long-Lived Access Token"))
+                    } else if statusCode == 0 {
+                        continuation.resume(throwing: ServiceError.homeAssistant("无法连接到 \(url)，请检查 IP/端口是否开放"))
+                    } else {
+                        continuation.resume(throwing: ServiceError.homeAssistant("HTTP 状态码 \(statusCode)"))
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func fetchSnapshot(config: HomeAssistantConfig) async throws -> HomeAssistantSnapshot {
+        guard !config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .mock(isConfigured: false)
+        }
+
+        let entities = try await fetchEntities(url: config.baseURL, token: config.token)
+
+        func parseDouble(_ text: String) -> Double? {
+            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Double(clean)
+        }
+
+        // Temperature Smart Matching
+        var tempValue: Double? = nil
+        var tempEntityName: String = "室内温度"
+        if !config.temperatureEntityID.isEmpty,
+           let entity = entities.first(where: { $0.id == config.temperatureEntityID }),
+           let d = parseDouble(entity.state) {
+            tempValue = d
+            tempEntityName = entity.name
+        } else {
+            let candidates = entities.compactMap { entity -> (item: HAEntityItem, val: Double, score: Int)? in
+                guard entity.id.hasPrefix("sensor."), let val = parseDouble(entity.state) else {
+                    return nil
+                }
+                let idLower = entity.id.lowercased()
+                let nameLower = entity.name.lowercased()
+                let unit = entity.unit?.lowercased() ?? ""
+                let devClass = entity.deviceClass?.lowercased() ?? ""
+
+                var score = 0
+                if devClass == "temperature" { score += 60 }
+                if unit.contains("°c") || unit.contains("℃") || unit.contains("°f") || unit.contains("°") || unit == "c" { score += 50 }
+                if nameLower.contains("温度") || nameLower.contains("气温") { score += 60 }
+                if idLower.contains("temperature") || idLower.contains("temp") || idLower.contains("wen_du") || idLower.contains("wendu") { score += 40 }
+
+                if nameLower.contains("房") || nameLower.contains("室") || nameLower.contains("客") || nameLower.contains("卧") || nameLower.contains("家") || nameLower.contains("米家") || nameLower.contains("xiaomi") || nameLower.contains("room") || nameLower.contains("living") || nameLower.contains("indoor") {
+                    score += 30
+                }
+                if idLower.contains("cpu") || idLower.contains("gpu") || idLower.contains("battery") || idLower.contains("disk") || idLower.contains("soc") || idLower.contains("core") || nameLower.contains("电池") || nameLower.contains("cpu") || nameLower.contains("电量") || nameLower.contains("芯片") {
+                    score -= 100
+                }
+                if score > 0 {
+                    return (entity, val, score)
+                }
+                return nil
+            }
+            if let best = candidates.max(by: { $0.score < $1.score }) {
+                tempValue = best.val
+                tempEntityName = best.item.name
+            }
+        }
+
+        // Humidity Smart Matching
+        var humValue: Double? = nil
+        var humEntityName: String = "相对湿度"
+        if !config.humidityEntityID.isEmpty,
+           let entity = entities.first(where: { $0.id == config.humidityEntityID }),
+           let d = parseDouble(entity.state) {
+            humValue = d
+            humEntityName = entity.name
+        } else {
+            let candidates = entities.compactMap { entity -> (item: HAEntityItem, val: Double, score: Int)? in
+                guard entity.id.hasPrefix("sensor."), let val = parseDouble(entity.state) else {
+                    return nil
+                }
+                let idLower = entity.id.lowercased()
+                let nameLower = entity.name.lowercased()
+                let unit = entity.unit?.lowercased() ?? ""
+                let devClass = entity.deviceClass?.lowercased() ?? ""
+
+                var score = 0
+                if devClass == "humidity" { score += 60 }
+                if unit == "%" { score += 40 }
+                if nameLower.contains("湿度") { score += 60 }
+                if idLower.contains("humidity") || idLower.contains("hum") || idLower.contains("shi_du") || idLower.contains("shidu") { score += 40 }
+
+                if nameLower.contains("房") || nameLower.contains("室") || nameLower.contains("客") || nameLower.contains("卧") || nameLower.contains("家") || nameLower.contains("米家") || nameLower.contains("xiaomi") || nameLower.contains("room") || nameLower.contains("living") || nameLower.contains("indoor") {
+                    score += 30
+                }
+                if idLower.contains("battery") || idLower.contains("power") || nameLower.contains("电量") || nameLower.contains("电池") || nameLower.contains("剩余") {
+                    score -= 100
+                }
+                if score > 0 {
+                    return (entity, val, score)
+                }
+                return nil
+            }
+            if let best = candidates.max(by: { $0.score < $1.score }) {
+                humValue = best.val
+                humEntityName = best.item.name
+            }
+        }
+
+        // Lights
+        let lights = entities.filter { $0.id.hasPrefix("light.") }
+        let lightsOnCount = lights.filter { $0.state.lowercased() == "on" }.count
+        let totalLights = lights.count
+
+        // Custom device items (only populated if user explicitly selected monitored items)
+        var items: [HADeviceStatusItem] = []
+        if !config.monitoredEntityIDs.isEmpty {
+            for id in config.monitoredEntityIDs {
+                if let entity = entities.first(where: { $0.id == id }) {
+                    items.append(HADeviceStatusItem(
+                        name: entity.name,
+                        state: entity.displayState,
+                        iconType: Self.iconType(for: entity.id)
+                    ))
+                }
+            }
+        }
+
+        return HomeAssistantSnapshot(
+            temperature: tempValue,
+            temperatureName: tempEntityName,
+            humidity: humValue,
+            humidityName: humEntityName,
+            lightsOnCount: lightsOnCount,
+            totalLightsCount: totalLights,
+            items: items,
+            isOnline: true,
+            isConfigured: true,
+            fetchedAt: .now
+        )
+    }
+
+    private static func iconType(for entityID: String) -> HADeviceIconType {
+        if entityID.hasPrefix("light.") { return .light }
+        if entityID.hasPrefix("switch.") { return .switchToggle }
+        if entityID.hasPrefix("climate.") { return .climate }
+        if entityID.contains("door") || entityID.contains("window") { return .door }
+        if entityID.contains("power") || entityID.contains("energy") || entityID.contains("watt") { return .power }
+        return .sensor
+    }
+
+    private func sanitizeURL(_ raw: String) -> String {
+        var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if url.hasSuffix("/") {
+            url.removeLast()
+        }
+        if !url.hasPrefix("http://") && !url.hasPrefix("https://") {
+            url = "http://\(url)"
+        }
+        return url
     }
 }

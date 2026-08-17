@@ -16,6 +16,19 @@ struct CodexBoardApp: App {
         .windowStyle(.titleBar)
         .commands {
             CommandGroup(replacing: .newItem) { }
+            CommandGroup(replacing: .undoRedo) {
+                Button("撤销") {
+                    model.undo()
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(!model.canUndo)
+
+                Button("重做") {
+                    model.redo()
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!model.canRedo)
+            }
             CommandMenu("ink Macintosh") {
                 Button("立即推送") { model.performUpdate(manual: true) }
                     .keyboardShortcut("r", modifiers: [.command, .shift])

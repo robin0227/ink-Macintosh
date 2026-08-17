@@ -24,6 +24,11 @@
 	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSRemindersUsageDescription</key>
 	<string>ink Macintosh 需要读取 Apple 提醒事项，以便在 Xteink X3 的待办窗口显示未完成提醒。</string>
 	<key>NSCameraUsageDescription</key>

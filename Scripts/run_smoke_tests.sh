@@ -3,10 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODULE_CACHE="/private/tmp/codex-board-swift-module-cache"
-SDK="$(xcrun --show-sdk-path)"
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
 mkdir -p "$MODULE_CACHE"
 
-CLANG_MODULE_CACHE_PATH="$MODULE_CACHE" swiftc \
+CLANG_MODULE_CACHE_PATH="$MODULE_CACHE" xcrun swiftc \
   -O \
   -parse-as-library \
   -sdk "$SDK" \

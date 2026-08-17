@@ -18,7 +18,7 @@ struct ContentView: View {
             detail
                 .background(paper.opacity(0.42))
         }
-        .frame(minWidth: 1_040, minHeight: 700)
+        .frame(minWidth: 960, minHeight: 620)
         .background(paper)
         .tint(orange)
         .accentColor(orange)
@@ -75,7 +75,7 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
 
-            Spacer()
+            Spacer(minLength: 12)
             VStack(alignment: .leading, spacing: 6) {
                 Text("图片输出")
                     .font(.caption.weight(.bold))
@@ -87,7 +87,7 @@ struct ContentView: View {
                 Text("Version \(appVersion)")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
-                Text("by Robin 0227")
+                Text("Reprised by Shawn Rain ✨")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
@@ -107,6 +107,7 @@ struct ContentView: View {
         case .dashboard: DashboardView()
         case .codex: CodexSettingsView(auth: codexAuth)
         case .weather: WeatherSettingsView()
+        case .homeAssistant: HomeAssistantSettingsView()
         case .device: DeviceSettingsView()
         }
     }
@@ -116,22 +117,27 @@ struct DashboardView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
-                HStack(alignment: .top, spacing: 24) {
-                    previewPanel
+        VStack(alignment: .leading, spacing: 18) {
+            header
+            HStack(alignment: .top, spacing: 20) {
+                previewPanel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView(showsIndicators: true) {
                     VStack(spacing: 16) {
                         displayOptionsCard
                         quotaCard
+                        homeAssistantCard
                         weatherCard
                         deliveryCard
                     }
-                    .frame(width: 382)
+                    .padding(.trailing, 2)
                 }
+                .frame(width: 390)
+                .frame(maxHeight: .infinity)
             }
-            .padding(30)
         }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(paper.opacity(0.42))
     }
 
@@ -159,7 +165,7 @@ struct DashboardView: View {
     }
 
     private var previewPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("LIVE PREVIEW")
                     .font(.system(size: 12, weight: .black, design: .monospaced))
@@ -168,25 +174,38 @@ struct DashboardView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white)
-                    .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
-                DisplayPreviewEditor()
-                    .padding(20)
+            GeometryReader { proxy in
+                let availableWidth = max(proxy.size.width - 24, 60)
+                let availableHeight = max(proxy.size.height - 24, 60)
+                let canvasAspect = CGFloat(model.displayLayout.canvasWidth) / CGFloat(model.displayLayout.canvasHeight)
+
+                let targetSize: CGSize = {
+                    if availableWidth / availableHeight > canvasAspect {
+                        return CGSize(width: availableHeight * canvasAspect, height: availableHeight)
+                    } else {
+                        return CGSize(width: availableWidth, height: availableWidth / canvasAspect)
+                    }
+                }()
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
+                    DisplayPreviewEditor()
+                        .padding(14)
+                }
+                .frame(width: targetSize.width, height: targetSize.height)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-            .aspectRatio(
-                CGFloat(model.displayLayout.canvasWidth) / CGFloat(model.displayLayout.canvasHeight),
-                contentMode: .fit
-            )
-            .frame(maxWidth: .infinity, maxHeight: 680)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             Text("4 级灰度 · AirPage BMP 上传；横屏传输时自动旋转到 X3 物理画布")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
         }
         .padding(18)
-        .frame(minWidth: 420, maxWidth: .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 16).fill(paper).overlay(RoundedRectangle(cornerRadius: 16).stroke(ink.opacity(0.14), lineWidth: 1)))
+        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(paper).overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(ink.opacity(0.14), lineWidth: 1)))
     }
 
     private var displayOptionsCard: some View {
@@ -232,12 +251,30 @@ struct DashboardView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                HStack(alignment: .firstTextBaseline) {
-                    Text("勾选窗口后可拖动、重叠和调整大小；周历固定从周一开始。")
+                HStack(alignment: .center, spacing: 8) {
+                    Text("勾选窗口后可拖动、重叠和调整大小（支持 ⌘Z 撤销 / ⇧⌘Z 重做）。")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("按当前选择自动排版") {
+                    Button {
+                        model.undo()
+                    } label: {
+                        Label("撤销", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.canUndo)
+                    .help("撤销上一步布局操作 (⌘Z)")
+
+                    Button {
+                        model.redo()
+                    } label: {
+                        Label("重做", systemImage: "arrow.uturn.forward")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.canRedo)
+                    .help("重做下一步布局操作 (⇧⌘Z)")
+
+                    Button("自动排版") {
                         model.autoArrangeDisplay()
                     }
                     .buttonStyle(.bordered)
@@ -370,7 +407,7 @@ struct DashboardView: View {
                                         .font(.system(size: 12, design: .monospaced))
                                         .frame(height: 70)
                                         .padding(4)
-                                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(ink.opacity(0.18), lineWidth: 1))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(ink.opacity(0.18), lineWidth: 1))
                                         .onChange(of: model.todoText) { _ in
                                             model.persistSettings()
                                             model.rebuildPreview()
@@ -450,6 +487,37 @@ struct DashboardView: View {
         }
     }
 
+    private var homeAssistantCard: some View {
+        InfoCard(title: "HOME ASSISTANT", icon: "house") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.haSnapshot.temperatureText)
+                        .font(.system(size: 34, weight: .black, design: .monospaced))
+                    Text(model.haSnapshot.temperatureName)
+                        .font(.headline)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("湿度 \(model.haSnapshot.humidityText)")
+                        Text("💡 \(model.haSnapshot.lightsSummary)")
+                    }
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text(model.haSnapshot.isConfigured ? (model.haSnapshot.isOnline ? "已连接 Home Assistant" : "Home Assistant 离线") : "演示数据 (未配置)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(model.haSnapshot.isConfigured ? .secondary : orange)
+                    Spacer()
+                    Button("刷新") {
+                        model.refreshHomeAssistant()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
     private var weatherCard: some View {
         InfoCard(title: "WEATHER", icon: "cloud.sun") {
             HStack {
@@ -526,6 +594,10 @@ struct DisplayPreviewEditor: View {
                     DisplayWindowOverlay(window: window, canvasSize: canvasSize)
                 }
 
+                ForEach(model.activeSnapGuides) { guide in
+                    SnapGuideView(guide: guide, canvasSize: canvasSize)
+                }
+
                 if model.displayLayout.visibleWindows.isEmpty {
                     Text("请选择至少一个显示窗口")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
@@ -587,7 +659,7 @@ struct DisplayWindowOverlay: View {
             Color.clear
                 .contentShape(Rectangle())
 
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .stroke(orange, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
 
             HStack(spacing: 4) {
@@ -596,17 +668,27 @@ struct DisplayWindowOverlay: View {
                 Text("· \(window.shape.title)")
                     .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(paper.opacity(0.94))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(paper)
+                    .shadow(color: .black.opacity(0.18), radius: 2, x: 0, y: 1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .stroke(ink.opacity(0.2), lineWidth: 1)
+            )
+            .padding(4)
 
             VStack {
                 Spacer()
                 HStack {
                     Spacer()
-                    RoundedRectangle(cornerRadius: 2)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(orange)
                         .frame(width: 19, height: 19)
                         .overlay {
@@ -627,11 +709,42 @@ struct DisplayWindowOverlay: View {
         .contentShape(Rectangle())
         .overlay {
             if model.selectedDisplayItem == window.id {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .stroke(ink.opacity(0.35), lineWidth: 1)
                     .padding(3)
                     .allowsHitTesting(false)
             }
+        }
+    }
+}
+
+struct SnapGuideView: View {
+    @EnvironmentObject private var model: AppModel
+    let guide: SnapGuide
+    let canvasSize: CGSize
+
+    var body: some View {
+        let scaleX = canvasSize.width / CGFloat(model.displayLayout.canvasWidth)
+        let scaleY = canvasSize.height / CGFloat(model.displayLayout.canvasHeight)
+
+        if guide.type == .vertical {
+            let xPos = CGFloat(guide.position) * scaleX
+            Path { path in
+                path.move(to: CGPoint(x: xPos, y: 0))
+                path.addLine(to: CGPoint(x: xPos, y: canvasSize.height))
+            }
+            .stroke(Color(red: 1.0, green: 0.52, blue: 0.10), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            .shadow(color: Color.black.opacity(0.35), radius: 1, x: 0, y: 0)
+            .allowsHitTesting(false)
+        } else {
+            let yPos = CGFloat(guide.position) * scaleY
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: yPos))
+                path.addLine(to: CGPoint(x: canvasSize.width, y: yPos))
+            }
+            .stroke(Color(red: 1.0, green: 0.52, blue: 0.10), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            .shadow(color: Color.black.opacity(0.35), radius: 1, x: 0, y: 0)
+            .allowsHitTesting(false)
         }
     }
 }
@@ -746,6 +859,172 @@ struct WeatherSettingsView: View {
                 model.lastError = error.localizedDescription
             }
             model.isWeatherLoading = false
+        }
+    }
+}
+
+struct HomeAssistantSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var baseURL: String = ""
+    @State private var token: String = ""
+    @State private var isTesting = false
+    @State private var testResult: String?
+    @State private var isSuccess: Bool = false
+    @State private var selectedTempID: String = ""
+    @State private var selectedHumID: String = ""
+
+    var body: some View {
+        Form {
+            Section("Home Assistant 实例连接") {
+                TextField("实例地址 (如 http://192.168.1.100:8123 或 http://homeassistant.local:8123)", text: $baseURL)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+
+                SecureField("长期访问令牌 (Long-Lived Access Token)", text: $token)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+
+                HStack {
+                    Text("在 Home Assistant 中点击左下角用户头像 -> 安全 -> 长期访问令牌 创建。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(isTesting ? "连接中…" : "测试并读取实体") {
+                        testAndFetch()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(orange)
+                    .disabled(isTesting || baseURL.isEmpty)
+                }
+
+                if let testResult = testResult {
+                    Text(testResult)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(isSuccess ? .green : orange)
+                }
+            }
+
+            Section("传感器绑定") {
+                if model.haAvailableEntities.isEmpty {
+                    Text("尚未读取实体列表。连接成功后可在此直接选择温湿度传感器；未选择时自动匹配。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Picker("室内温度传感器", selection: $selectedTempID) {
+                        Text("自动识别 / 默认").tag("")
+                        ForEach(temperatureEntities) { entity in
+                            Text("\(entity.name) (\(entity.displayState))").tag(entity.id)
+                        }
+                    }
+                    .onChange(of: selectedTempID) { newValue in
+                        var nextConfig = model.haConfig
+                        nextConfig.temperatureEntityID = newValue
+                        model.setHomeAssistantConfig(nextConfig)
+                    }
+
+                    Picker("相对湿度传感器", selection: $selectedHumID) {
+                        Text("自动识别 / 默认").tag("")
+                        ForEach(humidityEntities) { entity in
+                            Text("\(entity.name) (\(entity.displayState))").tag(entity.id)
+                        }
+                    }
+                    .onChange(of: selectedHumID) { newValue in
+                        var nextConfig = model.haConfig
+                        nextConfig.humidityEntityID = newValue
+                        model.setHomeAssistantConfig(nextConfig)
+                    }
+                }
+            }
+
+            Section("当前家庭状态概览") {
+                LabeledContent("连接状态", value: model.haSnapshot.isConfigured ? (model.haSnapshot.isOnline ? "在线" : "离线") : "演示数据 (未配置)")
+                LabeledContent(model.haSnapshot.temperatureName, value: model.haSnapshot.temperatureText)
+                LabeledContent(model.haSnapshot.humidityName, value: model.haSnapshot.humidityText)
+                LabeledContent("照明设备", value: model.haSnapshot.lightsSummary)
+                ForEach(model.haSnapshot.items) { item in
+                    LabeledContent(item.name, value: item.state)
+                }
+            }
+
+            Section {
+                Button {
+                    model.refreshHomeAssistant()
+                } label: {
+                    Label("立即刷新数据", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(orange)
+                .disabled(model.isHALoading)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(paper)
+        .padding(28)
+        .navigationTitle("家庭看板")
+        .onAppear {
+            baseURL = model.haConfig.baseURL
+            token = model.haConfig.token
+            selectedTempID = model.haConfig.temperatureEntityID
+            selectedHumID = model.haConfig.humidityEntityID
+        }
+    }
+
+    private var temperatureEntities: [HAEntityItem] {
+        let list = model.haAvailableEntities.filter { entity in
+            let idLower = entity.id.lowercased()
+            let nameLower = entity.name.lowercased()
+            let unit = entity.unit?.lowercased() ?? ""
+            let devClass = entity.deviceClass?.lowercased() ?? ""
+            return entity.id.hasPrefix("sensor.") && (
+                devClass == "temperature" ||
+                unit.contains("°c") || unit.contains("℃") || unit.contains("°f") || unit.contains("°") || unit == "c" ||
+                idLower.contains("temp") || idLower.contains("temperature") || idLower.contains("wendu") || idLower.contains("wen_du") ||
+                nameLower.contains("温度") || nameLower.contains("气温")
+            )
+        }
+        return list.isEmpty ? model.haAvailableEntities.filter { $0.id.hasPrefix("sensor.") } : list
+    }
+
+    private var humidityEntities: [HAEntityItem] {
+        let list = model.haAvailableEntities.filter { entity in
+            let idLower = entity.id.lowercased()
+            let nameLower = entity.name.lowercased()
+            let unit = entity.unit?.lowercased() ?? ""
+            let devClass = entity.deviceClass?.lowercased() ?? ""
+            return entity.id.hasPrefix("sensor.") && (
+                devClass == "humidity" ||
+                unit == "%" ||
+                idLower.contains("hum") || idLower.contains("humidity") || idLower.contains("shidu") || idLower.contains("shi_du") ||
+                nameLower.contains("湿度")
+            )
+        }
+        return list.isEmpty ? model.haAvailableEntities.filter { $0.id.hasPrefix("sensor.") } : list
+    }
+
+    private func testAndFetch() {
+        isTesting = true
+        testResult = nil
+        Task {
+            let (success, msg) = await model.testHomeAssistantConnection(url: baseURL, token: token)
+            if success {
+                var config = model.haConfig
+                config.baseURL = baseURL
+                config.token = token
+                let entities = await model.fetchHomeAssistantEntities(url: baseURL, token: token)
+                model.setHomeAssistantConfig(config)
+                await MainActor.run {
+                    self.isSuccess = true
+                    self.testResult = "连接成功！已获取 \(entities.count) 个实体。"
+                    self.isTesting = false
+                }
+            } else {
+                await MainActor.run {
+                    self.isSuccess = false
+                    self.testResult = "连接失败：\(msg)"
+                    self.isTesting = false
+                }
+            }
         }
     }
 }
@@ -894,7 +1173,7 @@ struct InfoCard<Content: View>: View {
             content()
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(paper).overlay(RoundedRectangle(cornerRadius: 14).stroke(ink.opacity(0.14), lineWidth: 1)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(paper).overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(ink.opacity(0.14), lineWidth: 1)))
     }
 }
 
