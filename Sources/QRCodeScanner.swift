@@ -381,16 +381,16 @@ struct QRCodeScannerSheet: View {
                         model.pairingScanMessage = message
                     }
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(accent, style: StrokeStyle(lineWidth: 3, dash: [10, 7]))
                     .padding(34)
                     .allowsHitTesting(false)
             }
             .frame(width: 520, height: 340)
             .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             if let status = model.pairingScanMessage, !status.isEmpty {
                 Text(status)

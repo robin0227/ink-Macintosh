@@ -28,6 +28,7 @@ enum RetroDisplayRenderer {
     static func render(
         usage: UsageSnapshot,
         weather: WeatherSnapshot,
+        homeAssistant: HomeAssistantSnapshot = .mock(),
         deviceModel: String,
         updatedAt: Date,
         layout: DisplayLayout = .default,
@@ -83,6 +84,8 @@ enum RetroDisplayRenderer {
                 drawCodexWindow(usage: usage, window: rect)
             case .weather:
                 drawWeatherWindow(weather: weather, shape: window.shape, window: rect, orientation: layout.orientation)
+            case .homeAssistant:
+                drawHomeAssistantWindow(snapshot: homeAssistant, shape: window.shape, window: rect, orientation: layout.orientation)
             case .todo:
                 drawTodoWindow(text: todoText, shape: window.shape, window: rect, orientation: layout.orientation)
             case .week:
@@ -130,7 +133,7 @@ enum RetroDisplayRenderer {
     }
 
     private static func drawOuterFrame(canvasWidth: Int, canvasHeight: Int) {
-        let frame = NSBezierPath(roundedRect: NSRect(x: 2.5, y: 2.5, width: CGFloat(canvasWidth - 5), height: CGFloat(canvasHeight - 5)), xRadius: 13, yRadius: 13)
+        let frame = NSBezierPath.continuousRoundedRect(NSRect(x: 2.5, y: 2.5, width: CGFloat(canvasWidth - 5), height: CGFloat(canvasHeight - 5)), cornerRadius: 13)
         frame.lineWidth = 4
         NSColor.black.setStroke()
         frame.stroke()
@@ -177,23 +180,12 @@ enum RetroDisplayRenderer {
     }
 
     private static func drawCodexWindow(usage: UsageSnapshot, window: NSRect) {
-        let usesCompactLayout = window.width < 320
-        let baseWidth: CGFloat = usesCompactLayout ? 220 : 444
-        let bodyHeight: CGFloat = usesCompactLayout ? 180 : 258
+        let isCompact = window.width < 360
         let titleHeight = windowTitleHeight
-        let scaleX = window.width / baseWidth
-        let scaleY = max(0.1, (window.height - titleHeight) / bodyHeight)
-        let contentScale = min(scaleX, scaleY)
-        let titleScale = min(1, scaleX)
         let originX = window.minX
-        let originY = window.minY
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: originX + x * scaleX, y: originY + y * scaleY)
-        }
-        func fontSize(_ value: CGFloat) -> CGFloat { max(8, value * contentScale) }
 
         let cornerRadius = min(12, min(window.width, window.height) * 0.08)
-        let outline = NSBezierPath(roundedRect: window, xRadius: cornerRadius, yRadius: cornerRadius)
+        let outline = NSBezierPath.continuousRoundedRect(window, cornerRadius: cornerRadius)
         NSColor.white.setFill()
         outline.fill()
         outline.lineWidth = windowOutlineWidth
@@ -206,77 +198,78 @@ enum RetroDisplayRenderer {
         titleLine.line(to: NSPoint(x: window.maxX, y: titleBarY))
         titleLine.lineWidth = 2
         titleLine.stroke()
-        drawText("Codex Board", at: NSPoint(x: originX + 18 * scaleX, y: titleBarY + 7 * titleScale), size: max(12, 21 * titleScale), weight: .bold)
-        drawCloseBox(at: NSPoint(x: window.maxX - 31 * titleScale, y: titleBarY + 6 * titleScale), scale: titleScale)
+        drawText("Codex Board", at: NSPoint(x: originX + 16, y: titleBarY + 7), size: 20, weight: .bold)
+        drawCloseBox(at: NSPoint(x: window.maxX - 28, y: titleBarY + 7))
 
-        let bar: NSRect
+        let contentRect = NSRect(
+            x: window.minX + 16,
+            y: window.minY + 12,
+            width: window.width - 32,
+            height: window.height - titleHeight - 20
+        )
         let resetText = usage.resetText.unicodeScalars.allSatisfy(\.isASCII) ? usage.resetText : "RESET SOON"
-        if usesCompactLayout {
+        let remaining = max(0, min(100, usage.remainingPercent ?? 0))
+        let bar: NSRect
+
+        if isCompact {
+            let rowHeight = contentRect.height / 4
             drawFittedText(
-                "REMAINING",
-                at: point(18, 136),
-                maxWidth: 104 * scaleX,
-                size: fontSize(22),
+                "REMAINING: \(usage.displayRemaining)",
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowHeight * 0.9),
+                maxWidth: contentRect.width,
+                size: min(24, max(16, rowHeight * 0.8)),
                 weight: .bold
             )
+            let barH = min(22, max(14, rowHeight * 0.65))
+            bar = NSRect(x: contentRect.minX, y: contentRect.maxY - rowHeight * 2.1, width: contentRect.width, height: barH)
             drawFittedText(
-                "USED",
-                at: point(126, 136),
-                maxWidth: 76 * scaleX,
-                size: fontSize(20),
+                "USED  \(usage.displayUsed)",
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowHeight * 3.1),
+                maxWidth: contentRect.width,
+                size: min(20, max(14, rowHeight * 0.65)),
                 weight: .bold
             )
-            drawFittedText(
-                usage.displayRemaining,
-                at: point(18, 88),
-                maxWidth: 104 * scaleX,
-                size: max(26, fontSize(40)),
-                weight: .bold
-            )
-            drawFittedText(
-                usage.displayUsed,
-                at: point(126, 88),
-                maxWidth: 76 * scaleX,
-                size: max(24, fontSize(36)),
-                weight: .bold
-            )
-            bar = NSRect(x: point(18, 53).x, y: point(18, 53).y, width: 184 * scaleX, height: max(14, 18 * scaleY))
             drawFittedText(
                 resetText.uppercased(),
-                at: point(18, 18),
-                maxWidth: 184 * scaleX,
-                size: fontSize(18),
+                at: NSPoint(x: contentRect.minX, y: contentRect.minY + 2),
+                maxWidth: contentRect.width,
+                size: min(17, max(12, rowHeight * 0.55)),
                 weight: .regular
             )
         } else {
-            drawText("REMAINING", at: point(18, 190), size: fontSize(30), weight: .regular)
+            let leftWidth = contentRect.width * 0.38
+            drawText("REMAINING", at: NSPoint(x: contentRect.minX, y: contentRect.maxY - 28), size: min(24, contentRect.height * 0.18), weight: .regular)
+            let bigTempFont = min(68, max(36, contentRect.height * 0.44))
             drawFittedText(
                 usage.displayRemaining,
-                at: point(18, 112),
-                maxWidth: 150 * scaleX,
-                size: max(30, fontSize(76)),
+                at: NSPoint(x: contentRect.minX, y: contentRect.minY + 12),
+                maxWidth: leftWidth,
+                size: bigTempFont,
                 weight: .bold
             )
-            bar = NSRect(x: point(190, 119).x, y: point(190, 119).y, width: 214 * scaleX, height: max(16, 26 * scaleY))
+            let rightX = contentRect.minX + leftWidth + 14
+            let rightWidth = contentRect.width - leftWidth - 14
+            let barH = min(26, max(16, contentRect.height * 0.18))
+            let barY = contentRect.minY + contentRect.height * 0.38
+            bar = NSRect(x: rightX, y: barY, width: rightWidth, height: barH)
             drawFittedText(
                 "USED  \(usage.displayUsed)",
-                at: NSPoint(x: bar.minX, y: bar.maxY + 8 * scaleY),
-                maxWidth: bar.width,
-                size: fontSize(26),
+                at: NSPoint(x: rightX, y: bar.maxY + 8),
+                maxWidth: rightWidth,
+                size: min(24, contentRect.height * 0.18),
                 weight: .bold
             )
             drawFittedText(
                 resetText.uppercased(),
-                at: NSPoint(x: bar.minX, y: bar.minY - 42 * scaleY),
-                maxWidth: bar.width,
-                size: fontSize(24),
+                at: NSPoint(x: rightX, y: max(contentRect.minY + 2, bar.minY - 24)),
+                maxWidth: rightWidth,
+                size: min(20, contentRect.height * 0.15),
                 weight: .regular
             )
         }
 
-        let remaining = max(0, min(100, usage.remainingPercent ?? 0))
         if remaining > 0 {
-            let inset = max(1, 3 * contentScale)
+            let inset: CGFloat = 2
             let fill = NSRect(x: bar.minX + inset, y: bar.minY + inset, width: (bar.width - inset * 2) * CGFloat(remaining) / 100, height: max(1, bar.height - inset * 2))
             NSColor.black.setFill()
             fill.fill()
@@ -284,7 +277,6 @@ enum RetroDisplayRenderer {
         let barOutline = NSBezierPath(rect: bar)
         barOutline.lineWidth = windowOutlineWidth
         barOutline.stroke()
-
     }
 
     private static func drawWeatherWindow(
@@ -294,23 +286,10 @@ enum RetroDisplayRenderer {
         orientation: DisplayOrientation
     ) {
         let titleHeight = windowTitleHeight
-        let isSquare = shape == .square || abs(window.width - window.height) <= max(8, min(window.width, window.height) * 0.08)
-        let isLandscape = orientation == .landscape
-        let baseWidth: CGFloat = isSquare ? 240 : 404
-        let bodyHeight: CGFloat = isSquare ? (isLandscape ? 176 : 168) : (isLandscape ? 138 : 108)
-        let scaleX = window.width / baseWidth
-        let scaleY = max(0.1, (window.height - titleHeight) / bodyHeight)
-        let contentScale = min(scaleX, scaleY)
-        let titleScale = min(1, scaleX)
         let originX = window.minX
-        let originY = window.minY
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: originX + x * scaleX, y: originY + y * scaleY)
-        }
-        func fontSize(_ value: CGFloat) -> CGFloat { max(8, value * contentScale) }
 
         let cornerRadius = min(12, min(window.width, window.height) * 0.08)
-        let outline = NSBezierPath(roundedRect: window, xRadius: cornerRadius, yRadius: cornerRadius)
+        let outline = NSBezierPath.continuousRoundedRect(window, cornerRadius: cornerRadius)
         NSColor.white.setFill()
         outline.fill()
         outline.lineWidth = windowOutlineWidth
@@ -323,170 +302,239 @@ enum RetroDisplayRenderer {
         titleLine.line(to: NSPoint(x: window.maxX, y: titleBarY))
         titleLine.lineWidth = 2
         titleLine.stroke()
-        drawText("Weather", at: NSPoint(x: originX + 18 * scaleX, y: titleBarY + 7 * titleScale), size: max(12, 21 * titleScale), weight: .bold)
-        drawCloseBox(at: NSPoint(x: window.maxX - 31 * titleScale, y: titleBarY + 6 * titleScale), scale: titleScale)
+        drawText("Weather", at: NSPoint(x: originX + 16, y: titleBarY + 7), size: 20, weight: .bold)
+        drawCloseBox(at: NSPoint(x: window.maxX - 28, y: titleBarY + 7))
 
-        if isLandscape && isSquare {
-            // In a landscape square, keep the address close to the title bar;
-            // the condition sits above the temperature so the weather reading
-            // is scanned from top to bottom before the icon/range row.
+        let contentRect = NSRect(
+            x: window.minX + 16,
+            y: window.minY + 10,
+            width: window.width - 32,
+            height: window.height - titleHeight - 18
+        )
+        let headline = weather.condition.isEmpty
+            ? weather.locationName.uppercased()
+            : "\(weather.locationName.uppercased()) · \(weather.condition)"
+        let isCompact = window.width < 360
+
+        if isCompact {
+            let topY = contentRect.maxY - 24
             drawFittedText(
-                weather.locationName.uppercased(),
-                at: point(18, 151),
-                maxWidth: max(120, window.width - 36 * scaleX),
-                size: fontSize(24),
+                headline,
+                at: NSPoint(x: contentRect.minX, y: topY),
+                maxWidth: contentRect.width,
+                size: min(20, max(15, contentRect.width * 0.085)),
                 weight: .bold
             )
-            drawFittedText(
-                weather.condition.uppercased(),
-                at: point(124, 122),
-                maxWidth: max(80, 112 * scaleX),
-                size: fontSize(26),
-                weight: .bold
-            )
-            let temperatureFontSize = max(34, fontSize(82))
-            let temperaturePoint = point(124, 42)
-            let iconSize = 96 * contentScale
-            let temperatureCenterY = temperaturePoint.y + temperatureFontSize * 0.5
+            let iconSize = min(64, max(42, contentRect.height * 0.32))
+            let midY = contentRect.minY + (contentRect.height - 24) * 0.44
             drawWeatherIcon(
                 weatherCode: weather.weatherCode,
-                at: NSPoint(x: point(17, 0).x, y: temperatureCenterY - iconSize * 0.5),
+                at: NSPoint(x: contentRect.minX, y: midY - iconSize * 0.1),
                 size: iconSize
             )
+            let tempX = contentRect.minX + iconSize + 10
+            let tempFont = min(52, max(36, contentRect.height * 0.34))
             drawFittedText(
                 weather.temperatureText,
-                at: temperaturePoint,
-                maxWidth: max(72, 100 * scaleX),
-                size: temperatureFontSize,
+                at: NSPoint(x: tempX, y: midY),
+                maxWidth: max(60, contentRect.width - iconSize - 12),
+                size: tempFont,
                 weight: .bold
             )
             drawFittedText(
                 weather.rangeText,
-                at: point(124, 17),
-                maxWidth: max(72, min(112 * scaleX, window.maxX - point(124, 17).x - 12 * scaleX)),
-                size: fontSize(18),
-                weight: .medium
-            )
-        } else if isLandscape {
-            // Landscape rectangular cards keep the address near the title bar
-            // and place a larger condition label directly above the reading.
-            drawFittedText(
-                weather.locationName.uppercased(),
-                at: point(18, 103),
-                maxWidth: max(120, 160 * scaleX),
-                size: fontSize(24),
-                weight: .bold
-            )
-            drawFittedText(
-                weather.condition.uppercased(),
-                at: point(210, 91),
-                maxWidth: max(80, 104 * scaleX),
-                size: fontSize(26),
-                weight: .bold
-            )
-            let temperatureFontSize = max(30, fontSize(70))
-            let temperaturePoint = point(210, 26)
-            let iconSize = 64 * contentScale
-            let temperatureCenterY = temperaturePoint.y + temperatureFontSize * 0.5
-            drawWeatherIcon(
-                weatherCode: weather.weatherCode,
-                at: NSPoint(x: point(132, 0).x, y: temperatureCenterY - iconSize * 0.5),
-                size: iconSize
-            )
-            drawFittedText(
-                weather.temperatureText,
-                at: temperaturePoint,
-                maxWidth: max(72, 82 * scaleX),
-                size: temperatureFontSize,
-                weight: .bold
-            )
-            drawFittedText(
-                weather.rangeText,
-                at: point(286, 30),
-                maxWidth: max(72, min(116 * scaleX, window.maxX - point(286, 30).x - 12 * scaleX)),
-                size: fontSize(18),
-                weight: .medium
-            )
-        } else if isSquare {
-            // Square weather cards give the icon and live temperature the visual priority.
-            drawFittedText(
-                weather.locationName.uppercased(),
-                at: point(18, 140),
-                maxWidth: max(80, window.width - 36 * scaleX),
-                size: fontSize(21),
-                weight: .bold
-            )
-            let temperatureFontSize = max(34, fontSize(76))
-            let temperaturePoint = point(116, 45)
-            let iconSize = 82 * contentScale
-            let temperatureCenterY = temperaturePoint.y + temperatureFontSize * 0.5
-            drawWeatherIcon(
-                weatherCode: weather.weatherCode,
-                at: NSPoint(x: point(17, 0).x, y: temperatureCenterY - iconSize * 0.5),
-                size: iconSize
-            )
-            drawFittedText(
-                weather.temperatureText,
-                at: temperaturePoint,
-                maxWidth: max(70, window.width - point(116, 45).x + originX - 16 * scaleX),
-                size: temperatureFontSize,
-                weight: .bold
-            )
-            drawFittedText(
-                weather.condition.uppercased(),
-                at: point(116, 102),
-                maxWidth: max(72, window.width - point(116, 102).x + originX - 16 * scaleX),
-                size: fontSize(24),
-                weight: .regular
-            )
-            drawFittedText(
-                weather.rangeText,
-                at: point(116, 22),
-                maxWidth: max(72, window.width - point(116, 22).x + originX - 16 * scaleX),
-                size: fontSize(20),
+                at: NSPoint(x: contentRect.minX, y: contentRect.minY + 4),
+                maxWidth: contentRect.width,
+                size: min(18, max(14, contentRect.width * 0.08)),
                 weight: .medium
             )
         } else {
-            // Rectangular cards stay compact: the icon and temperature sit in one readable row.
             drawFittedText(
-                weather.locationName.uppercased(),
-                at: point(18, 78),
-                maxWidth: max(72, window.width * 0.28),
-                size: fontSize(21),
+                headline,
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - 28),
+                maxWidth: contentRect.width,
+                size: min(24, max(18, contentRect.height * 0.22)),
                 weight: .bold
             )
-            let temperatureFontSize = max(28, fontSize(64))
-            let temperaturePoint = point(94, 22)
-            let iconSize = 58 * contentScale
-            let temperatureCenterY = temperaturePoint.y + temperatureFontSize * 0.5
+            let iconSize = min(64, max(44, contentRect.height * 0.52))
+            let bottomY = contentRect.minY + 8
             drawWeatherIcon(
                 weatherCode: weather.weatherCode,
-                at: NSPoint(x: point(18, 0).x, y: temperatureCenterY - iconSize * 0.5),
+                at: NSPoint(x: contentRect.minX, y: bottomY),
                 size: iconSize
             )
+            let tempX = contentRect.minX + iconSize + 12
+            let tempFont = min(62, max(40, contentRect.height * 0.52))
             drawFittedText(
                 weather.temperatureText,
-                at: temperaturePoint,
-                maxWidth: max(72, window.width * 0.34),
-                size: temperatureFontSize,
+                at: NSPoint(x: tempX, y: bottomY),
+                maxWidth: contentRect.width * 0.35,
+                size: tempFont,
                 weight: .bold
             )
-            drawFittedText(
-                weather.condition.uppercased(),
-                at: point(94, 76),
-                maxWidth: max(72, window.width * 0.40),
-                size: fontSize(24),
-                weight: .regular
-            )
+            let rangeX = max(contentRect.minX + contentRect.width * 0.55, tempX + 110)
             drawFittedText(
                 weather.rangeText,
-                at: point(274, 29),
-                maxWidth: max(70, window.width * 0.28),
-                size: fontSize(20),
+                at: NSPoint(x: rangeX, y: bottomY + 8),
+                maxWidth: contentRect.maxX - rangeX,
+                size: min(22, max(16, contentRect.height * 0.22)),
                 weight: .medium
             )
         }
+    }
 
+    private static func drawHomeAssistantWindow(
+        snapshot: HomeAssistantSnapshot,
+        shape: DisplayShape,
+        window: NSRect,
+        orientation: DisplayOrientation
+    ) {
+        let titleHeight = windowTitleHeight
+        let originX = window.minX
+
+        let cornerRadius = min(12, min(window.width, window.height) * 0.08)
+        let outline = NSBezierPath.continuousRoundedRect(window, cornerRadius: cornerRadius)
+        NSColor.white.setFill()
+        outline.fill()
+        outline.lineWidth = windowOutlineWidth
+        NSColor.black.setStroke()
+        outline.stroke()
+
+        let titleBarY = window.maxY - titleHeight
+        let titleLine = NSBezierPath()
+        titleLine.move(to: NSPoint(x: window.minX, y: titleBarY))
+        titleLine.line(to: NSPoint(x: window.maxX, y: titleBarY))
+        titleLine.lineWidth = 2
+        titleLine.stroke()
+
+        drawText("Home Assistant", at: NSPoint(x: originX + 16, y: titleBarY + 7), size: 20, weight: .bold)
+        drawCloseBox(at: NSPoint(x: window.maxX - 28, y: titleBarY + 7))
+
+        let contentRect = NSRect(
+            x: window.minX + 16,
+            y: window.minY + 10,
+            width: window.width - 32,
+            height: window.height - titleHeight - 18
+        )
+        let isCompact = window.width < 340
+
+        if isCompact {
+            // Half-width or tall portrait card (e.g. 234 x 250)
+            let rowCount: CGFloat = 4
+            let rowStep = contentRect.height / rowCount
+            let metricFont = min(36, max(24, rowStep * 0.78))
+            let labelFont = min(17, max(13, rowStep * 0.40))
+
+            // Row 1: Temperature & Value
+            drawFittedText(
+                "🌡️ \(snapshot.temperatureName.uppercased())",
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowStep * 0.8),
+                maxWidth: contentRect.width,
+                size: labelFont,
+                weight: .bold
+            )
+            drawFittedText(
+                snapshot.temperatureText,
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowStep * 1.75),
+                maxWidth: contentRect.width,
+                size: metricFont,
+                weight: .bold
+            )
+
+            // Row 2: Humidity & Value (IDENTICAL FONT SIZE TO TEMPERATURE!)
+            drawFittedText(
+                "💧 \(snapshot.humidityName.uppercased())",
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowStep * 2.5),
+                maxWidth: contentRect.width,
+                size: labelFont,
+                weight: .bold
+            )
+            drawFittedText(
+                snapshot.humidityText,
+                at: NSPoint(x: contentRect.minX, y: contentRect.maxY - rowStep * 3.45),
+                maxWidth: contentRect.width,
+                size: metricFont,
+                weight: .bold
+            )
+
+            // Row 3: Lights (if room at bottom)
+            if contentRect.height >= 170 {
+                drawFittedText(
+                    "💡 照明  \(snapshot.lightsSummary)",
+                    at: NSPoint(x: contentRect.minX, y: contentRect.minY + 2),
+                    maxWidth: contentRect.width,
+                    size: min(15, max(12, rowStep * 0.35)),
+                    weight: .medium
+                )
+            }
+        } else {
+            // Wide card (e.g. 360 to 744 wide)
+            let hasBottomSection = snapshot.totalLightsCount > 0 || !snapshot.items.isEmpty
+            let colWidth = (contentRect.width - 24) / 2
+            let col1X = contentRect.minX
+            let col2X = contentRect.minX + colWidth + 24
+
+            let labelFont = min(20, max(14, contentRect.height * (hasBottomSection ? 0.20 : 0.24)))
+            let metricFont = min(52, max(32, contentRect.height * (hasBottomSection ? 0.44 : 0.52)))
+
+            let labelY = hasBottomSection ? (contentRect.maxY - 26) : (contentRect.minY + contentRect.height * 0.60)
+            let valY = hasBottomSection ? (contentRect.minY + 34) : (contentRect.minY + 12)
+
+            // Column 1: Temperature
+            drawFittedText(
+                "🌡️ \(snapshot.temperatureName.uppercased())",
+                at: NSPoint(x: col1X, y: labelY),
+                maxWidth: colWidth,
+                size: labelFont,
+                weight: .bold
+            )
+            drawFittedText(
+                snapshot.temperatureText,
+                at: NSPoint(x: col1X, y: valY),
+                maxWidth: colWidth,
+                size: metricFont,
+                weight: .bold
+            )
+
+            // Column 2: Humidity (EXACT SAME FONT SIZE AND Y POSITION AS TEMPERATURE!)
+            drawFittedText(
+                "💧 \(snapshot.humidityName.uppercased())",
+                at: NSPoint(x: col2X, y: labelY),
+                maxWidth: colWidth,
+                size: labelFont,
+                weight: .bold
+            )
+            drawFittedText(
+                snapshot.humidityText,
+                at: NSPoint(x: col2X, y: valY),
+                maxWidth: colWidth,
+                size: metricFont,
+                weight: .bold
+            )
+
+            // Bottom Section: Lights / Custom items
+            if hasBottomSection {
+                let bottomY = contentRect.minY + 4
+                if snapshot.totalLightsCount > 0 {
+                    drawFittedText(
+                        "💡 照明  \(snapshot.lightsSummary)",
+                        at: NSPoint(x: col1X, y: bottomY),
+                        maxWidth: colWidth,
+                        size: min(17, max(13, contentRect.height * 0.16)),
+                        weight: .medium
+                    )
+                }
+                if let firstItem = snapshot.items.first {
+                    drawFittedText(
+                        "\(firstItem.name): \(firstItem.state)",
+                        at: NSPoint(x: col2X, y: bottomY),
+                        maxWidth: colWidth,
+                        size: min(17, max(13, contentRect.height * 0.16)),
+                        weight: .medium
+                    )
+                }
+            }
+        }
     }
 
     private static func drawTodoWindow(
@@ -495,37 +543,11 @@ enum RetroDisplayRenderer {
         window: NSRect,
         orientation: DisplayOrientation
     ) {
-        let isSquare = shape == .square || abs(window.width - window.height) <= max(8, min(window.width, window.height) * 0.08)
-        let isPortrait = !isSquare && window.height > window.width * 1.15
-        let isLandscapeRectangle = orientation == .landscape && !isSquare
-        // A two-column card needs enough room for a checkbox, a readable task
-        // label, and a gap between columns. The decision is based on the
-        // actual scaled column width, so custom window sizes adapt naturally.
-        let todoContentInset: CGFloat = 12
-        let todoTextOffset: CGFloat = 19
-        let todoColumnGap: CGFloat = 11
-        let twoColumnColumnWidth = (404 - todoContentInset * 2 - todoColumnGap) / 2
-        let twoColumnBaseTextWidth = twoColumnColumnWidth - todoTextOffset
-        let twoColumnTextWidth = twoColumnBaseTextWidth * (window.width / 404)
-        let usesTwoColumnLayout = isLandscapeRectangle && twoColumnTextWidth >= 132
-        let isNarrowLandscapeRectangle = isLandscapeRectangle && !usesTwoColumnLayout
-        let usesNarrowLayout = isSquare || isPortrait || isNarrowLandscapeRectangle
-        let baseWidth: CGFloat = usesNarrowLayout ? 220 : 404
-        let bodyHeight: CGFloat = (isPortrait || isNarrowLandscapeRectangle) ? 220 : (isSquare ? 140 : 138)
         let titleHeight = windowTitleHeight
-        let scaleX = window.width / baseWidth
-        let scaleY = max(0.1, (window.height - titleHeight) / bodyHeight)
-        let contentScale = min(scaleX, scaleY)
-        let titleScale = min(1, scaleX)
         let originX = window.minX
-        let originY = window.minY
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: originX + x * scaleX, y: originY + y * scaleY)
-        }
-        func fontSize(_ value: CGFloat) -> CGFloat { max(8, value * contentScale) }
 
         let cornerRadius = min(12, min(window.width, window.height) * 0.08)
-        let outline = NSBezierPath(roundedRect: window, xRadius: cornerRadius, yRadius: cornerRadius)
+        let outline = NSBezierPath.continuousRoundedRect(window, cornerRadius: cornerRadius)
         NSColor.white.setFill()
         outline.fill()
         outline.lineWidth = windowOutlineWidth
@@ -538,105 +560,64 @@ enum RetroDisplayRenderer {
         titleLine.line(to: NSPoint(x: window.maxX, y: titleBarY))
         titleLine.lineWidth = 2
         titleLine.stroke()
-        drawText("Todo", at: NSPoint(x: originX + 18 * scaleX, y: titleBarY + 7 * titleScale), size: max(12, 21 * titleScale), weight: .bold)
-        drawCloseBox(at: NSPoint(x: window.maxX - 31 * titleScale, y: titleBarY + 6 * titleScale), scale: titleScale)
+        drawText("Todo", at: NSPoint(x: originX + 16, y: titleBarY + 7), size: 20, weight: .bold)
+        drawCloseBox(at: NSPoint(x: window.maxX - 28, y: titleBarY + 7))
+
+        let contentRect = NSRect(
+            x: window.minX + 16,
+            y: window.minY + 10,
+            width: window.width - 32,
+            height: window.height - titleHeight - 18
+        )
 
         let lines = text
             .split(whereSeparator: \.isNewline)
             .map(String.init)
-        let firstLineY: CGFloat = (isPortrait || isNarrowLandscapeRectangle) ? 190 : (isSquare ? 115 : 115)
-        let lineSpacing: CGFloat = (isPortrait || isNarrowLandscapeRectangle) ? 22 : 20
-        let todoFontSize = fontSize(usesTwoColumnLayout ? 18 : 21)
-        let lineMaxWidth: CGFloat
-        let maximumLines: Int
-        if usesTwoColumnLayout {
-            let columnWidth = (baseWidth - todoContentInset * 2 - todoColumnGap) / 2
-            lineMaxWidth = columnWidth - todoTextOffset
-            maximumLines = 8
-        } else {
-            lineMaxWidth = baseWidth - todoContentInset * 2 - todoTextOffset
-            maximumLines = usesNarrowLayout ? 8 : 5
-        }
-        let taskLines: [TodoRenderLine]
-        if usesTwoColumnLayout {
-            // A horizontal two-column card treats each source line as one
-            // task. Long tasks are clipped by drawFixedSizeText instead of
-            // wrapping into a continuation row, keeping both columns tidy.
-            taskLines = (lines.isEmpty ? ["ADD A TASK"] : lines)
-                .prefix(maximumLines)
-                .map { TodoRenderLine(text: $0.isEmpty ? " " : $0, startsTask: true) }
-        } else {
-            taskLines = todoRenderLines(
-                lines: lines.isEmpty ? ["ADD A TASK"] : lines,
-                fontSize: todoFontSize,
-                maxWidth: max(1, lineMaxWidth * scaleX),
-                maxLines: maximumLines
-            )
-        }
+        let effectiveLines = lines.isEmpty ? ["ADD A TASK"] : lines
+        let usesTwoColumn = window.width >= 380 && effectiveLines.count >= 4
 
-        if usesTwoColumnLayout {
-            let splitIndex = max(1, min(taskLines.count, (taskLines.count + 1) / 2))
-            let columns: [ArraySlice<TodoRenderLine>] = [
-                taskLines[..<splitIndex],
-                taskLines[splitIndex...]
-            ]
-            let columnStarts: [CGFloat] = [todoContentInset, todoContentInset + twoColumnColumnWidth + todoColumnGap]
-            for (columnIndex, columnLines) in columns.enumerated() {
-                for (rowIndex, line) in columnLines.enumerated() {
-                    let y = firstLineY - CGFloat(rowIndex) * lineSpacing
-                    let columnX = columnStarts[columnIndex]
-                    if line.startsTask {
-                        drawCheckbox(at: point(columnX, y + 1), size: 13 * contentScale)
-                    }
-                    drawFixedSizeText(
-                        line.text,
-                        at: point(columnX + todoTextOffset, y),
-                        maxWidth: max(1, lineMaxWidth * scaleX),
-                        size: todoFontSize,
-                        weight: .semibold
-                    )
+        if usesTwoColumn {
+            let colWidth = (contentRect.width - 16) / 2
+            let maxRows = 4
+            let splitIndex = min(effectiveLines.count, (effectiveLines.count + 1) / 2)
+            let col1 = Array(effectiveLines[..<splitIndex])
+            let col2 = Array(effectiveLines[splitIndex...])
+            let rowH = min(36, max(22, contentRect.height / CGFloat(max(1, maxRows))))
+            let todoFont = min(19, max(14, rowH * 0.65))
+
+            for (colIdx, colData) in [col1, col2].enumerated() {
+                let colX = contentRect.minX + CGFloat(colIdx) * (colWidth + 16)
+                for (rowIdx, item) in colData.prefix(maxRows).enumerated() {
+                    let y = contentRect.maxY - CGFloat(rowIdx + 1) * rowH + 4
+                    drawCheckbox(at: NSPoint(x: colX, y: y + 2), size: 14)
+                    drawFixedSizeText(item, at: NSPoint(x: colX + 20, y: y), maxWidth: colWidth - 20, size: todoFont, weight: .semibold)
                 }
             }
         } else {
-            let continuationSpacing = max(12, lineSpacing - 4)
-            var y = firstLineY
-            for (index, line) in taskLines.enumerated() {
-                if line.startsTask {
-                    drawCheckbox(at: point(todoContentInset, y + 1), size: 13 * contentScale)
-                }
+            let maxCount = max(1, min(6, effectiveLines.count))
+            let rowH = min(40, max(22, contentRect.height / CGFloat(maxCount)))
+            let todoFont = min(22, max(15, rowH * 0.65))
+
+            for (idx, item) in effectiveLines.prefix(maxCount).enumerated() {
+                let y = contentRect.maxY - CGFloat(idx + 1) * rowH + (rowH * 0.15)
+                drawCheckbox(at: NSPoint(x: contentRect.minX, y: y + 2), size: min(16, max(13, rowH * 0.5)))
                 drawFixedSizeText(
-                    line.text,
-                    at: point(todoContentInset + todoTextOffset, y),
-                    maxWidth: max(1, lineMaxWidth * scaleX),
-                    size: todoFontSize,
+                    item,
+                    at: NSPoint(x: contentRect.minX + 22, y: y),
+                    maxWidth: contentRect.width - 24,
+                    size: todoFont,
                     weight: .semibold
                 )
-                if index + 1 < taskLines.count {
-                    let nextSpacing = taskLines[index + 1].startsTask ? lineSpacing : continuationSpacing
-                    y -= nextSpacing
-                }
             }
         }
-
     }
 
     private static func drawWeekWindow(updatedAt: Date, window: NSRect) {
-        let baseWidth: CGFloat = 404
-        let bodyHeight: CGFloat = 178
         let titleHeight = windowTitleHeight
-        let scaleX = window.width / baseWidth
-        let scaleY = max(0.1, (window.height - titleHeight) / bodyHeight)
-        let contentScale = min(scaleX, scaleY)
-        let titleScale = min(1, scaleX)
         let originX = window.minX
-        let originY = window.minY
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: originX + x * scaleX, y: originY + y * scaleY)
-        }
-        func fontSize(_ value: CGFloat) -> CGFloat { max(8, value * contentScale) }
 
         let cornerRadius = min(12, min(window.width, window.height) * 0.08)
-        let outline = NSBezierPath(roundedRect: window, xRadius: cornerRadius, yRadius: cornerRadius)
+        let outline = NSBezierPath.continuousRoundedRect(window, cornerRadius: cornerRadius)
         NSColor.white.setFill()
         outline.fill()
         outline.lineWidth = windowOutlineWidth
@@ -649,8 +630,15 @@ enum RetroDisplayRenderer {
         titleLine.line(to: NSPoint(x: window.maxX, y: titleBarY))
         titleLine.lineWidth = 2
         titleLine.stroke()
-        drawText("Week Calendar", at: NSPoint(x: originX + 18 * scaleX, y: titleBarY + 7 * titleScale), size: max(12, 21 * titleScale), weight: .bold)
-        drawCloseBox(at: NSPoint(x: window.maxX - 31 * titleScale, y: titleBarY + 6 * titleScale), scale: titleScale)
+        drawText("Week Calendar", at: NSPoint(x: originX + 16, y: titleBarY + 7), size: 20, weight: .bold)
+        drawCloseBox(at: NSPoint(x: window.maxX - 28, y: titleBarY + 7))
+
+        let contentRect = NSRect(
+            x: window.minX + 12,
+            y: window.minY + 10,
+            width: window.width - 24,
+            height: window.height - titleHeight - 18
+        )
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
@@ -659,63 +647,66 @@ enum RetroDisplayRenderer {
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: updatedAt)?.start ?? updatedAt
         let month = calendar.component(.month, from: updatedAt)
         let day = calendar.component(.day, from: updatedAt)
-        drawFittedText("当前为 \(month) 月 \(day) 日", at: point(18, 143), maxWidth: window.width - 36 * scaleX, size: fontSize(26), weight: .bold)
 
-        let labels = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
-        let gridX: CGFloat = 18
-        let gridY: CGFloat = 40
-        let gridWidth: CGFloat = 368
-        let gridHeight: CGFloat = 86
-        let cellWidth = gridWidth / 7
-        let gridRect = NSRect(
-            x: point(gridX, gridY).x,
-            y: point(gridX, gridY).y,
-            width: gridWidth * scaleX,
-            height: gridHeight * scaleY
+        drawFittedText(
+            "当前为 \(month) 月 \(day) 日",
+            at: NSPoint(x: contentRect.minX + 4, y: contentRect.maxY - 26),
+            maxWidth: contentRect.width - 8,
+            size: min(22, max(16, contentRect.width * 0.085)),
+            weight: .bold
         )
+
+        let gridY = contentRect.minY + 4
+        let gridHeight = max(50, contentRect.height - 38)
+        let gridRect = NSRect(x: contentRect.minX, y: gridY, width: contentRect.width, height: gridHeight)
         let grid = NSBezierPath(rect: gridRect)
-        grid.lineWidth = max(1, 2 * contentScale)
+        grid.lineWidth = 2
         grid.stroke()
 
+        let cellWidth = gridRect.width / 7
+        let isNarrow = cellWidth < 38
+        let labels = isNarrow ? ["M", "T", "W", "T", "F", "S", "S"] : ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+
         for index in 0..<7 {
-            let cellX = gridX + CGFloat(index) * cellWidth
             let cellRect = NSRect(
-                x: point(cellX, gridY).x,
-                y: point(cellX, gridY).y,
-                width: cellWidth * scaleX,
-                height: gridHeight * scaleY
+                x: gridRect.minX + CGFloat(index) * cellWidth,
+                y: gridRect.minY,
+                width: cellWidth,
+                height: gridRect.height
             )
             if index > 0 {
-                let separator = NSBezierPath()
-                separator.move(to: NSPoint(x: cellRect.minX, y: cellRect.minY))
-                separator.line(to: NSPoint(x: cellRect.minX, y: cellRect.maxY))
-                separator.lineWidth = max(1, contentScale)
-                separator.stroke()
+                let sep = NSBezierPath()
+                sep.move(to: NSPoint(x: cellRect.minX, y: cellRect.minY))
+                sep.line(to: NSPoint(x: cellRect.minX, y: cellRect.maxY))
+                sep.lineWidth = 1
+                sep.stroke()
             }
 
             let currentDate = calendar.date(byAdding: .day, value: index, to: weekStart) ?? weekStart
             let dayNumber = calendar.component(.day, from: currentDate)
-            if calendar.isDate(currentDate, inSameDayAs: updatedAt) {
-                drawDitherFill(in: cellRect.insetBy(dx: 5 * contentScale, dy: 5 * contentScale))
-                let todayBox = NSBezierPath(roundedRect: cellRect.insetBy(dx: 3 * contentScale, dy: 3 * contentScale), xRadius: 3 * contentScale, yRadius: 3 * contentScale)
-                todayBox.lineWidth = max(2, 3 * contentScale)
+            let isToday = calendar.isDate(currentDate, inSameDayAs: updatedAt)
+
+            if isToday {
+                drawDitherFill(in: cellRect.insetBy(dx: 3, dy: 3))
+                let todayBox = NSBezierPath.continuousRoundedRect(cellRect.insetBy(dx: 2, dy: 2), cornerRadius: 2)
+                todayBox.lineWidth = 2
                 todayBox.stroke()
             }
 
+            let dayLabelHeight = gridRect.height * 0.36
             drawCenteredText(
                 labels[index],
-                in: NSRect(x: cellRect.minX, y: cellRect.maxY - 31 * scaleY, width: cellRect.width, height: 24 * scaleY),
-                size: fontSize(20),
+                in: NSRect(x: cellRect.minX, y: cellRect.maxY - dayLabelHeight - 2, width: cellRect.width, height: dayLabelHeight),
+                size: min(17, max(12, cellWidth * 0.38)),
                 weight: .bold
             )
             drawCenteredText(
                 "\(dayNumber)",
-                in: NSRect(x: cellRect.minX, y: cellRect.minY + 20 * scaleY, width: cellRect.width, height: 34 * scaleY),
-                size: fontSize(25),
+                in: NSRect(x: cellRect.minX, y: cellRect.minY + 4, width: cellRect.width, height: gridRect.height - dayLabelHeight - 6),
+                size: min(24, max(14, cellWidth * 0.52)),
                 weight: .bold
             )
         }
-
     }
 
     private static func drawDitherFill(in rect: NSRect) {
@@ -1026,7 +1017,7 @@ enum RetroDisplayRenderer {
     private static func windowFillPath(for frame: DisplayFrame, canvasHeight: Int) -> NSBezierPath {
         let rect = nsRect(for: frame, canvasHeight: canvasHeight)
         let cornerRadius = min(12, min(rect.width, rect.height) * 0.08)
-        return NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
+        return NSBezierPath.continuousRoundedRect(rect, cornerRadius: cornerRadius)
     }
 
     private static func drawFallbackPet(at point: NSPoint, size: CGFloat) {
@@ -1048,17 +1039,17 @@ enum RetroDisplayRenderer {
         ], at: point, size: size)
     }
 
-    private static func drawCloseBox(at point: NSPoint, scale: CGFloat = 1) {
-        let side = max(14, 22 * scale)
-        let lineWidth = max(1, 2 * scale)
+    private static func drawCloseBox(at point: NSPoint) {
+        let side: CGFloat = 20
+        let lineWidth: CGFloat = 2
         let box = NSBezierPath(rect: NSRect(x: point.x, y: point.y, width: side, height: side))
         box.lineWidth = lineWidth
         box.stroke()
         let cross = NSBezierPath()
-        cross.move(to: NSPoint(x: point.x + side * 0.23, y: point.y + side * 0.23))
-        cross.line(to: NSPoint(x: point.x + side * 0.77, y: point.y + side * 0.77))
-        cross.move(to: NSPoint(x: point.x + side * 0.77, y: point.y + side * 0.23))
-        cross.line(to: NSPoint(x: point.x + side * 0.23, y: point.y + side * 0.77))
+        cross.move(to: NSPoint(x: point.x + side * 0.22, y: point.y + side * 0.22))
+        cross.line(to: NSPoint(x: point.x + side * 0.78, y: point.y + side * 0.78))
+        cross.move(to: NSPoint(x: point.x + side * 0.78, y: point.y + side * 0.22))
+        cross.line(to: NSPoint(x: point.x + side * 0.22, y: point.y + side * 0.78))
         cross.lineWidth = lineWidth
         cross.stroke()
     }
@@ -1269,4 +1260,91 @@ private extension DateFormatter {
         formatter.dateFormat = "HH:mm"
         return formatter
     }()
+}
+
+extension NSBezierPath {
+    /// Creates a curvature-continuous (squircle / G2 continuous) rounded rectangle path using cubic Bézier curves.
+    static func continuousRoundedRect(_ rect: NSRect, cornerRadius: CGFloat) -> NSBezierPath {
+        let maxR = min(rect.width, rect.height) / 2
+        let r = max(0, min(cornerRadius, maxR))
+        if r <= 0 {
+            return NSBezierPath(rect: rect)
+        }
+
+        // Apple squircle continuous curvature ratio (approx 1.528665)
+        let l = min(r * 1.528665, maxR)
+        let c = l / 1.528665
+
+        let path = NSBezierPath()
+        let minX = rect.minX
+        let maxX = rect.maxX
+        let minY = rect.minY
+        let maxY = rect.maxY
+
+        // Start on top edge after top-left corner
+        path.move(to: NSPoint(x: minX + l, y: maxY))
+
+        // Top edge
+        path.line(to: NSPoint(x: maxX - l, y: maxY))
+
+        // Top-Right corner (G2 continuous cubic Bezier)
+        path.curve(
+            to: NSPoint(x: maxX - c * 0.292893, y: maxY - c * 0.292893),
+            controlPoint1: NSPoint(x: maxX - l + c * 0.528665, y: maxY),
+            controlPoint2: NSPoint(x: maxX - c * 0.627446, y: maxY)
+        )
+        path.curve(
+            to: NSPoint(x: maxX, y: maxY - l),
+            controlPoint1: NSPoint(x: maxX, y: maxY - c * 0.627446),
+            controlPoint2: NSPoint(x: maxX, y: maxY - l + c * 0.528665)
+        )
+
+        // Right edge
+        path.line(to: NSPoint(x: maxX, y: minY + l))
+
+        // Bottom-Right corner
+        path.curve(
+            to: NSPoint(x: maxX - c * 0.292893, y: minY + c * 0.292893),
+            controlPoint1: NSPoint(x: maxX, y: minY + l - c * 0.528665),
+            controlPoint2: NSPoint(x: maxX, y: minY + c * 0.627446)
+        )
+        path.curve(
+            to: NSPoint(x: maxX - l, y: minY),
+            controlPoint1: NSPoint(x: maxX - c * 0.627446, y: minY),
+            controlPoint2: NSPoint(x: maxX - l + c * 0.528665, y: minY)
+        )
+
+        // Bottom edge
+        path.line(to: NSPoint(x: minX + l, y: minY))
+
+        // Bottom-Left corner
+        path.curve(
+            to: NSPoint(x: minX + c * 0.292893, y: minY + c * 0.292893),
+            controlPoint1: NSPoint(x: minX + l - c * 0.528665, y: minY),
+            controlPoint2: NSPoint(x: minX + c * 0.627446, y: minY)
+        )
+        path.curve(
+            to: NSPoint(x: minX, y: minY + l),
+            controlPoint1: NSPoint(x: minX, y: minY + c * 0.627446),
+            controlPoint2: NSPoint(x: minX, y: minY + l - c * 0.528665)
+        )
+
+        // Left edge
+        path.line(to: NSPoint(x: minX, y: maxY - l))
+
+        // Top-Left corner
+        path.curve(
+            to: NSPoint(x: minX + c * 0.292893, y: maxY - c * 0.292893),
+            controlPoint1: NSPoint(x: minX, y: maxY - l + c * 0.528665),
+            controlPoint2: NSPoint(x: minX, y: maxY - c * 0.627446)
+        )
+        path.curve(
+            to: NSPoint(x: minX + l, y: maxY),
+            controlPoint1: NSPoint(x: minX + c * 0.627446, y: maxY),
+            controlPoint2: NSPoint(x: minX + l - c * 0.528665, y: maxY)
+        )
+
+        path.close()
+        return path
+    }
 }

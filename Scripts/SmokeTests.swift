@@ -113,9 +113,19 @@ struct SmokeTests {
         let weatherWindow = layout.window(for: .weather)
         precondition(weatherWindow.frame.width == weatherWindow.frame.height)
         layout.moveLayer(.codex, towardFront: true)
+        layout.setVisible(true, for: .homeAssistant)
+        layout.autoArrangeVisible()
+        precondition(layout.visibleWindows.count == 5)
+
+        let haMock = HomeAssistantSnapshot.mock(isConfigured: true)
+        precondition(haMock.temperatureText == "23.8°C")
+        precondition(haMock.humidityText == "55%")
+        precondition(haMock.lightsSummary == "3 / 8 开启")
+
         let customRendered = RetroDisplayRenderer.render(
             usage: parsed,
             weather: WeatherSnapshot.beijing,
+            homeAssistant: haMock,
             deviceModel: "xteink-x3",
             updatedAt: .now,
             layout: layout,
