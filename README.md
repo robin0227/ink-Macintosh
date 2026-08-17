@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 The project is designed around the AirPage workflow provided by [0x1abin/crossmux](https://github.com/0x1abin/crossmux): the firmware displays a pairing QR code, receives a four-level grayscale image, and can be refreshed through AirPage/MQTT. This macOS app generates the image and sends it to the paired device. It does not replace or modify the CrossMux firmware.
 
-Current app version: `1.2.0` (Build `39`) · *Reprised by Shawn Rain ✨*.
+Current app version: `1.2.0` (Build `39`).
 
 ## Features
 
@@ -93,11 +93,7 @@ BUILD_NUMBER    Build number
 - Weather requests go to Open-Meteo. Apple Reminders access is optional and controlled by macOS permission settings.
 - No credentials, access tokens, or personal device IDs are included in this repository.
 
-## Upstream and license
-
-CrossMux is maintained by the upstream community at [0x1abin/crossmux](https://github.com/0x1abin/crossmux) and is an MIT-licensed firmware project. `ink Macintosh` is an independent macOS companion that uses the AirPage protocol/workflow; it is not an official CrossMux component.
-
-Original project by [Robin 0227](https://github.com/robin0227/ink-Macintosh), reprised and extended by [Shawn Rain](https://github.com/ShawnRn).
+## License
 
 This repository is released under the MIT License. See [LICENSE](LICENSE).
 

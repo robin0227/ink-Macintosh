@@ -87,9 +87,6 @@ struct ContentView: View {
                 Text("Version \(appVersion)")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
-                Text("Reprised by Shawn Rain ✨")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
             }
             .padding(18)
         }

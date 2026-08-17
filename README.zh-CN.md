@@ -6,7 +6,7 @@
 
 本项目围绕 [0x1abin/crossmux](https://github.com/0x1abin/crossmux) 提供的 AirPage 工作流设计：固件显示配对二维码，接收四级灰度图片，并通过 AirPage/MQTT 触发刷新。本应用负责生成图片并推送到已配对设备，不会替换或修改 CrossMux 固件。
 
-当前应用版本：`1.2.0`（Build `39`）· *Reprised by Shawn Rain ✨*。
+当前应用版本：`1.2.0`（Build `39`）。
 
 ## 功能
 
@@ -93,10 +93,6 @@ BUILD_NUMBER    构建号
 - 天气请求发送到 Open-Meteo；Apple「提醒事项」访问是可选的，并由 macOS 权限控制。
 - 本仓库不包含凭据、访问令牌或个人设备 ID。
 
-## 上游项目和许可证
+## 许可证
 
-CrossMux 由上游社区维护，项目地址为 [0x1abin/crossmux](https://github.com/0x1abin/crossmux)，固件项目使用 MIT License。`ink Macintosh` 是独立的 macOS 配套应用，使用 AirPage 协议/工作流，并非 CrossMux 官方组件。
-
-原项目由 [Robin 0227](https://github.com/robin0227/ink-Macintosh) 开发，由 [Shawn Rain](https://github.com/ShawnRn) 进行重制与功能扩展。
-
-本仓库使用 MIT License，详见 [LICENSE](LICENSE)。
+本项目使用 MIT License，详见 [LICENSE](LICENSE)。
